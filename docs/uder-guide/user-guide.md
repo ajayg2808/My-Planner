@@ -13,7 +13,7 @@ Plan your time off, understand your balance, and keep your data in your control.
 
 Use **Year** for the calendar or **List** to find and edit entries. Select a day or drag across a range to open the entry editor. Double-click an existing entry to edit it.
 
-![Example calendar showing a festival option, public holiday, and suggested days off](./calendar.png)
+![Example calendar showing a festival option, public holiday, and bridge days](./calendar.png)
 
 *Example calendar. Dates and holidays depend on your selected year and region.*
 
@@ -35,10 +35,12 @@ In **Balances**, select **Manage categories** to add, rename, recolor, or delete
 ![Manage categories dialog showing allowances and bridge-day rules](./categories.png)
 
 - **Entitlement:** The number of days available for that category in the plan year.
-- **Carry-over:** Additional days brought into that year. Total available is entitlement plus carry-over.
+- **Carry-over:** Additional days brought into that year. Future plan years automatically carry forward the previous year's remaining balance, or zero if it is overdrawn. Total available is entitlement plus carry-over.
 - **Taken, planned, tentative:** Taken is confirmed leave before today; planned is confirmed leave from today onward. Tentative leave is shown separately.
 - **Remaining:** Total available minus taken and planned days, and tentative days if that setting is enabled.
 - **Tracks balance:** Controls whether the category has an allowance. A category without balance tracking can still be used for entries.
+
+Future years inherit each category's entitlement until you change it for a particular year; later years then inherit that new amount. Carry-over is calculated automatically from the previous year's remaining balance, including changes to earlier leave. Unconfigured past-year balances start at zero. Older unused defaults may also display as zero when the current entitlement differs; enter the intended past-year amount to keep it. The setting for whether tentative entries count also applies when calculating carry-over.
 
 > **Before deleting:** Deleting a category also deletes its entries and yearly allowances. A confirmation shows the number of affected entries.
 
@@ -56,7 +58,7 @@ Choose **Holidays** to select a region, add company holidays or optional festiva
 
 Selecting a festival creates a confirmed Festival Holiday entry. Hiding a selected festival removes that selection.
 
-## Suggested days off
+## Bridge Days
 
 **Opportunities** finds breaks of at least four days that include a holiday on a working day or a festival, and at least one ordinary leave day. Ordinary weekends alone are not suggested. Choose the category to use for ordinary leave with **Book suggestions as**.
 
@@ -70,11 +72,13 @@ The multiplier compares total days in the suggested break with the new leave day
 - **Flexible:** Flexible leave can fill the gap: strict and flexible leave together may equal, but not exceed, those days.
 - **Ignore:** That category is not counted in either leave-rule total.
 
-Set each rule in **Manage categories**. **Accept** adds ordinary leave as tentative and selects any suggested festival holidays. Use **Suggested days off** in the toolbar to show or hide calendar markers.
+Set each rule in **Manage categories**. **Accept** adds ordinary leave as tentative and selects any suggested festival holidays. Use **Bridge Days** in the toolbar to show or hide calendar markers.
 
 ## Settings and insights
 
 Settings lets you change your display name, public holiday region, working week, date format, theme, first day of week, suggestion limit, and whether tentative leave counts against balances.
+
+New display names can contain up to 12 characters. Longer names from older backups remain saved, but the toolbar shows only the first 12 characters.
 
 **Plan year** is the 12-month period used for balances and quarterly summaries. Change its start month in Settings; use the arrows in the toolbar to switch years.
 

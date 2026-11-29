@@ -78,6 +78,16 @@ test('website URLs follow the current host and deployment path without leaking q
 });
 
 for (const format of ['yaml', 'json', 'csv', 'xml']) {
+  test(`${format}: backup preserves automatic balance projection settings`, async () => {
+    const projected = {
+      ...backup,
+      settings: { ...backup.settings, balanceCarryStartYear: 2026 },
+      balances: [{ id: '2027:vacation', year: 2027, typeId: 'vacation', entitlement: 25, carryOver: 4, entitlementOverride: true }],
+    };
+    const text = await transfer.encodeTransfer('backup', format, projected);
+    assert.deepEqual(await transfer.decodeTransfer('backup', format, text), projected);
+  });
+
   test(`${format}: backup preserves configurable bridge-day rules`, async () => {
     const configured = {
       ...backup,

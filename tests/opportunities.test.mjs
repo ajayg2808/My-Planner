@@ -9,6 +9,7 @@ let findOpportunities;
 let opportunityLeaveRanges;
 let bridgeDates;
 let buildCalendar;
+let formatDayMonth;
 
 before(async () => {
   server = await createServer({
@@ -17,9 +18,16 @@ before(async () => {
   });
   ({ findOpportunities, opportunityLeaveRanges, bridgeDates } = await server.ssrLoadModule('/src/domain/opportunities.ts'));
   ({ buildCalendar } = await server.ssrLoadModule('/src/domain/calendar.ts'));
+  ({ formatDayMonth } = await server.ssrLoadModule('/src/domain/date.ts'));
 });
 
 after(async () => { await server?.close(); });
+
+test('formats opportunity dates as two-digit day and abbreviated month', () => {
+  assert.equal(formatDayMonth('2026-01-01'), '01-Jan');
+  assert.equal(formatDayMonth('2026-12-25'), '25-Dec');
+  assert.equal(formatDayMonth('2028-02-29'), '29-Feb');
+});
 
 function holiday(date, extra = {}) {
   return { id: date, date, name: date, source: 'custom', regionCode: '', hidden: false, ...extra };

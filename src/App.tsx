@@ -22,6 +22,7 @@ import { useToast } from './state/toast';
 
 type DialogName = 'entry' | 'settings' | 'holidays' | 'transfer' | 'settings-categories' | 'settings-holidays' | null;
 type SidePanel = 'balances' | 'opportunities' | 'insights';
+const sidePanels: SidePanel[] = ['balances', 'opportunities', 'insights'];
 
 const UserGuide = lazy(() => import('./components/MarkdownGuide'));
 
@@ -154,6 +155,7 @@ export function App() {
         <section className="layout__main" aria-label="Plan">
           {view === 'grid' && (
             <div ref={gridRef} className="print-area">
+              <Legend />
               <YearGrid
                 selection={selection}
                 onSelectionChange={setSelection}
@@ -165,7 +167,6 @@ export function App() {
                 focusDateRequest={focusDateRequest}
                 onFocusDateRequestHandled={() => setFocusDateRequest(null)}
               />
-              <Legend />
             </div>
           )}
 
@@ -179,17 +180,32 @@ export function App() {
         </section>
 
         <aside className="layout__side" aria-label="Summary">
-          <div className="tabs" role="tablist" aria-label="Side panel">
-            {(['balances', 'opportunities', 'insights'] as SidePanel[]).map((option) => (
+          <div className="tabs summary-tabs" role="tablist" aria-label="Side panel">
+            {sidePanels.map((option, index) => (
               <button
                 key={option}
+                id={`summary-tab-${option}`}
                 type="button"
                 role="tab"
                 aria-selected={panel === option}
+                aria-controls="summary-panel"
+                tabIndex={panel === option ? 0 : -1}
                 className={`tab${panel === option ? ' is-active' : ''}`}
                 onClick={() => {
                   setHighlight(null);
                   setPanel(option);
+                }}
+                onKeyDown={(event) => {
+                  let nextIndex: number;
+                  if (event.key === 'ArrowRight') nextIndex = (index + 1) % sidePanels.length;
+                  else if (event.key === 'ArrowLeft') nextIndex = (index + sidePanels.length - 1) % sidePanels.length;
+                  else if (event.key === 'Home') nextIndex = 0;
+                  else if (event.key === 'End') nextIndex = sidePanels.length - 1;
+                  else return;
+                  event.preventDefault();
+                  setHighlight(null);
+                  setPanel(sidePanels[nextIndex]);
+                  document.getElementById(`summary-tab-${sidePanels[nextIndex]}`)?.focus();
                 }}
               >
                 {option === 'balances' ? 'Balances' : option === 'opportunities' ? 'Opportunities' : 'Insights'}
@@ -197,11 +213,20 @@ export function App() {
             ))}
           </div>
 
-          {panel === 'balances' && <BalancesPanel />}
-          {panel === 'opportunities' && (
-            <OpportunitiesPanel onPreview={(dates) => setHighlight(dates ? new Set(dates) : null)} />
-          )}
-          {panel === 'insights' && <InsightsPanel />}
+          <div id="summary-panel" className="summary-panel" role="tabpanel" aria-labelledby={`summary-tab-${panel}`} tabIndex={0}>
+            {panel === 'balances' && <BalancesPanel />}
+            {panel === 'opportunities' && (
+              <OpportunitiesPanel onPreview={(dates) => {
+                setHighlight(dates ? new Set(dates) : null);
+                if (!dates || !window.matchMedia('(min-width: 1101px)').matches) return;
+                const date = dates.find((item) => item >= range.start && item <= range.end);
+                if (!date) return;
+                gridRef.current?.querySelector(`[data-date="${date}"]`)?.closest('.month-block')
+                  ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+              }} />
+            )}
+            {panel === 'insights' && <InsightsPanel />}
+          </div>
         </aside>
       </main>
 

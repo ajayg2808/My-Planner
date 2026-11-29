@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import { createServer as createHttpServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+
+let server;
+let computeProjectedBalances;
+let buildCalendar;
+let planYearRange;
+let withRegionHolidayDefaults;
+let repository;
+let database;
+
+before(async () => {
+  server = await createServer({
+    root: fileURLToPath(new URL('..', import.meta.url)),
+    server: { middlewareMode: true, hmr: { server: createHttpServer() }, watch: null },
+  });
+  ({ computeProjectedBalances } = await server.ssrLoadModule('/src/domain/balance.ts'));
+  ({ buildCalendar, planYearRange } = await server.ssrLoadModule('/src/domain/calendar.ts'));
+  ({ withRegionHolidayDefaults } = await server.ssrLoadModule('/src/data/holidayProfiles.ts'));
+  repository = await server.ssrLoadModule('/src/data/repository.ts');
+  database = await server.ssrLoadModule('/src/data/db.ts');
+});
+
+after(async () => { await server?.close(); });
+
+const types = [{ id: 'leave', countsAgainstBalance: true }];
+const settings = { workingWeek: [1, 2, 3, 4, 5], planYearStartMonth: 1, countTentativeAgainstBalance: true };
+const config = (year, entitlement, carryOver = 0, extra = {}) => ({ id: `${year}:leave`, year, typeId: 'leave', entitlement, carryOver, ...extra });
+const entry = (date, extra = {}) => ({ typeId: 'leave', start: date, end: date, status: 'confirmed', ...extra });
+const project = (year, extra = {}) => {
+  const effectiveSettings = { ...settings, ...extra.settings };
+  return computeProjectedBalances({
+    range: planYearRange(year, effectiveSettings.planYearStartMonth), types,
+    entries: extra.entries ?? [], configs: extra.configs ?? [config(2026, 30, 2)],
+    calendar: buildCalendar(effectiveSettings, extra.holidays ?? []), settings: effectiveSettings,
+    today: extra.today ?? '2026-11-29', startYear: 2026,
+    defaultEntitlements: { leave: 30 },
+  }).byType[0];
+};
+
+test('carries remaining balance through multiple future years', () => {
+  const entries = [entry('2026-12-01'), entry('2026-12-02'), entry('2027-01-04')];
+  assert.deepEqual([project(2027, { entries }).entitlement, project(2027, { entries }).carryOver], [30, 30]);
+  assert.deepEqual([project(2028, { entries }).entitlement, project(2028, { entries }).carryOver], [30, 59]);
+});
+
+test('does not carry a negative balance', () => {
+  const result = project(2027, { configs: [config(2026, 1)], entries: [entry('2026-12-01'), entry('2026-12-02')] });
+  assert.equal(result.carryOver, 0);
+  assert.equal(result.entitlement, 1);
+});
+
+test('uses tentative settings, half days and holidays when computing remaining leave', () => {
+  const entries = [entry('2026-12-01', { status: 'tentative' }), entry('2026-12-02', { halfDayStart: true }), entry('2026-12-03')];
+  const holidays = [{ id: 'holiday', date: '2026-12-03', source: 'custom', regionCode: '', hidden: false }];
+  assert.equal(project(2027, { entries, holidays }).carryOver, 30.5);
+  assert.equal(project(2027, { entries, holidays, settings: { countTentativeAgainstBalance: false } }).carryOver, 31.5);
+});
+
+test('recalculates old future defaults and propagates explicit future entitlement edits', () => {
+  const legacyConfigs = [config(2026, 30), config(2027, 12, 99)];
+  assert.equal(project(2027, { configs: legacyConfigs }).entitlement, 30);
+  const configs = [config(2026, 30), config(2027, 12, 99, { entitlementOverride: true })];
+  assert.equal(project(2027, { configs }).entitlement, 12);
+  const result = project(2028, { configs });
+  assert.equal(result.entitlement, 12);
+  assert.equal(result.carryOver, 42);
+});
+
+test('keeps past-year entitlement and entries independent from later entitlement changes', () => {
+  const configs = [config(2025, 12), config(2026, 30)];
+  const entries = [entry('2025-12-01')];
+  const previous = project(2025, { configs, entries });
+  const current = project(2026, { configs, entries });
+  assert.equal(previous.entitlement, 12);
+  assert.equal(previous.remaining, 11);
+  assert.equal(current.entitlement, 30);
+});
+
+test('uses plan years rather than calendar years', () => {
+  const result = project(2027, { settings: { planYearStartMonth: 4 }, entries: [entry('2027-03-01')] });
+  assert.equal(result.carryOver, 31);
+});
+
+test('generates intermediate regional holidays while preserving hidden overrides', () => {
+  const holidays = withRegionHolidayDefaults('DE', 2027, 2027, []);
+  const goodFriday = holidays.find((holiday) => holiday.name.startsWith('Good Friday'));
+  const result = project(2028, { entries: [entry(goodFriday.date)], holidays });
+  assert.equal(result.carryOver, 62);
+  const hidden = { ...goodFriday, hidden: true };
+  const withHidden = withRegionHolidayDefaults('DE', 2027, 2027, [hidden]);
+  assert.equal(withHidden.filter((holiday) => holiday.id === hidden.id).length, 1);
+  assert.equal(project(2028, { entries: [entry(goodFriday.date)], holidays: withHidden }).carryOver, 61);
+});
+
+test('saving an entitlement records an explicit override and keeps existing metadata', async (context) => {
+  const { db } = database;
+  context.mock.method(db.balances, 'get', async () => config(2027, 30, 7));
+  const put = context.mock.method(db.balances, 'put', async () => {});
+  await repository.setBalance(2027, 'leave', { entitlement: 25 });
+  assert.deepEqual(put.mock.calls[0].arguments[0], config(2027, 25, 7, { entitlementOverride: true }));
+});
+
+test('new past-year balances start at zero without replacing existing values', async (context) => {
+  const { db, DEFAULT_SETTINGS, DEFAULT_TYPES } = database;
+  const currentYear = new Date().getFullYear();
+  context.mock.method(db.settings, 'get', async () => ({ ...DEFAULT_SETTINGS, planYearStartMonth: 1 }));
+  context.mock.method(db.dayTypes, 'toArray', async () => DEFAULT_TYPES);
+  context.mock.method(db.balances, 'where', () => ({ equals: () => ({ toArray: async () => [{ id: `${currentYear - 1}:vacation`, year: currentYear - 1, typeId: 'vacation', entitlement: 12, carryOver: 3 }] }) }));
+  const put = context.mock.method(db.balances, 'bulkPut', async () => {});
+  await repository.ensureBalanceDefaults(currentYear - 1);
+  const rows = put.mock.calls[0].arguments[0];
+  assert.ok(rows.every((balance) => balance.entitlement === 0 && balance.carryOver === 0));
+  assert.ok(rows.every((balance) => balance.typeId !== 'vacation'));
+});
+
+test('a missing past-year general leave balance defaults to zero', async (context) => {
+  const { db, DEFAULT_SETTINGS, DEFAULT_TYPES } = database;
+  context.mock.method(db.settings, 'get', async () => ({ ...DEFAULT_SETTINGS, planYearStartMonth: 1 }));
+  context.mock.method(db.dayTypes, 'toArray', async () => DEFAULT_TYPES);
+  context.mock.method(db.balances, 'where', () => ({ equals: () => ({ toArray: async () => [] }) }));
+  const put = context.mock.method(db.balances, 'bulkPut', async () => {});
+  await repository.ensureBalanceDefaults(new Date().getFullYear() - 1);
+  assert.equal(put.mock.calls[0].arguments[0].find((balance) => balance.typeId === 'vacation').entitlement, 0);
+});
+
+test('new current-year balances keep their normal defaults', async (context) => {
+  const { db, DEFAULT_SETTINGS, DEFAULT_TYPES } = database;
+  const currentYear = new Date().getFullYear();
+  context.mock.method(db.settings, 'get', async () => ({ ...DEFAULT_SETTINGS, planYearStartMonth: 1 }));
+  context.mock.method(db.dayTypes, 'toArray', async () => DEFAULT_TYPES);
+  context.mock.method(db.balances, 'where', () => ({ equals: () => ({ toArray: async () => [] }) }));
+  const put = context.mock.method(db.balances, 'bulkPut', async () => {});
+  await repository.ensureBalanceDefaults(currentYear);
+  assert.equal(put.mock.calls[0].arguments[0].find((balance) => balance.typeId === 'vacation').entitlement, 30);
+});
+
+test('treats an unused legacy default in a past year as zero when the current entitlement differs', () => {
+  const configs = [config(2025, 30), config(2026, 12)];
+  assert.equal(project(2025, { configs }).entitlement, 0);
+  assert.equal(configs[0].entitlement, 30);
+  assert.equal(project(2026, { configs }).entitlement, 12);
+  assert.equal(project(2027, { configs }).carryOver, 12);
+});
+
+test('preserves past entitlements when there are entries or an explicit edit', () => {
+  const configs = [config(2025, 30), config(2026, 12)];
+  assert.equal(project(2025, { configs, entries: [entry('2025-12-01')] }).entitlement, 30);
+  assert.equal(project(2025, { configs: [config(2025, 30, 0, { entitlementOverride: true }), config(2026, 12)] }).entitlement, 30);
+  assert.equal(project(2025, { configs: [config(2025, 30, 2), config(2026, 12)] }).entitlement, 30);
+  assert.equal(project(2025, { configs: [config(2025, 24), config(2026, 12)] }).entitlement, 24);
+  assert.equal(project(2025, { configs: [config(2025, 30), config(2026, 30)] }).entitlement, 30);
+});
+
+test('compares legacy defaults against the projected current-year entitlement', () => {
+  const configs = [config(2025, 30), config(2026, 30), config(2027, 12, 0, { entitlementOverride: true })];
+  assert.equal(project(2025, { configs, today: '2027-06-01' }).entitlement, 0);
+});

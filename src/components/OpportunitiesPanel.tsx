@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { saveEntry, setHolidaySelected } from '../data/repository';
-import { formatRange } from '../domain/date';
+import { eachDay, formatDayMonth, formatRange } from '../domain/date';
 import { opportunityLeaveRanges, type Opportunity } from '../domain/opportunities';
 import { usePlanner } from '../state/PlannerProvider';
 import { useToast } from '../state/toast';
@@ -111,7 +111,7 @@ export function OpportunitiesPanel({ onPreview }: OpportunitiesPanelProps) {
             <li
               key={opportunity.id}
               className="opportunity"
-              onMouseEnter={() => onPreview(opportunity.leaveDates)}
+              onMouseEnter={() => onPreview(eachDay(opportunity.breakStart, opportunity.breakEnd))}
               onMouseLeave={() => onPreview(null)}
             >
               <div className="opportunity__main">
@@ -126,13 +126,13 @@ export function OpportunitiesPanel({ onPreview }: OpportunitiesPanelProps) {
                   {opportunity.leaveDates.length > opportunity.festivalHolidays.length && (
                     <>{bookingTypeName}: {opportunity.leaveDates
                       .filter((date) => !opportunity.festivalHolidays.some((holiday) => holiday.date === date))
-                      .map((date) => date.slice(5)).join(', ')}</>
+                      .map(formatDayMonth).join(', ')}</>
                   )}
-                  {opportunity.isBridge && <span className="tag tag--bridge">suggested day off</span>}
+                  {opportunity.isBridge && <span className="tag tag--bridge">Bridge Day</span>}
                 </span>
                 {opportunity.festivalHolidays.length > 0 && (
                   <span className="opportunity__dates">
-                    {festivalTypeName}: {opportunity.festivalHolidays.map((holiday) => holiday.date.slice(5)).join(', ')}
+                    {festivalTypeName}: {opportunity.festivalHolidays.map((holiday) => formatDayMonth(holiday.date)).join(', ')}
                   </span>
                 )}
                 {insufficientBalances(opportunity).length > 0 && (

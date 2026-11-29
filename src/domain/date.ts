@@ -134,6 +134,10 @@ export function formatDate(iso: ISODate, format: Settings['dateFormat'] = 'iso')
   }
 }
 
+export function formatDayMonth(iso: ISODate): string {
+  return `${pad(dayOf(iso))}-${MONTH_NAMES[monthOf(iso) - 1].slice(0, 3)}`;
+}
+
 export function formatRange(start: ISODate, end: ISODate, format: Settings['dateFormat'] = 'iso'): string {
   return start === end ? formatDate(start, format) : `${formatDate(start, format)} – ${formatDate(end, format)}`;
 }

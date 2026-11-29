@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { REGION_PROFILES, getProfile } from '../data/holidayProfiles';
 import { completeOnboarding, updateSettings } from '../data/repository';
 import { MONTH_NAMES, WEEKDAY_NAMES } from '../domain/date';
+import { MAX_DISPLAY_NAME_LENGTH, truncateDisplayName } from '../domain/displayName';
 import { usePlanner } from '../state/PlannerProvider';
 import { useToast } from '../state/toast';
 import { Modal } from './Modal';
@@ -12,7 +13,7 @@ export function Onboarding({ year, onDone }: { year: number; onDone: () => void 
   const [regionCode, setRegionCode] = useState('NONE');
   const [workingWeek, setWorkingWeek] = useState<number[]>([1, 2, 3, 4, 5]);
   const [planYearStartMonth, setPlanYearStartMonth] = useState(1);
-  const [defaultDisplayName] = useState(() => settings.displayName?.trim() || `planmate${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`);
+  const [defaultDisplayName] = useState(() => truncateDisplayName(settings.displayName?.trim() || `planmate${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`));
   const [displayName, setDisplayName] = useState(defaultDisplayName);
 
   const skip = async () => {
@@ -63,7 +64,7 @@ export function Onboarding({ year, onDone }: { year: number; onDone: () => void 
           <span>Display name</span>
           <input
             type="text"
-            maxLength={80}
+            maxLength={MAX_DISPLAY_NAME_LENGTH}
             value={displayName}
             placeholder={defaultDisplayName}
             onChange={(event) => setDisplayName(event.target.value)}

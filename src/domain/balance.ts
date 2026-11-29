@@ -1,4 +1,4 @@
-import type { PlannerCalendar } from './calendar';
+import { planYearOf, planYearRange, type PlannerCalendar } from './calendar';
 import { eachDay, maxISO, minISO } from './date';
 import type { BalanceConfig, DayType, Entry, ISODate, PlanYearRange, Settings } from './types';
 
@@ -129,6 +129,60 @@ export function computeBalances(input: {
     totalRemaining: tracked.reduce((sum, b) => sum + b.remaining, 0),
     anyOverBooked: tracked.some((b) => b.overBooked),
   };
+}
+
+export function computeProjectedBalances(input: {
+  range: PlanYearRange;
+  types: DayType[];
+  entries: Entry[];
+  configs: BalanceConfig[];
+  calendar: PlannerCalendar;
+  settings: Settings;
+  today: ISODate;
+  startYear: number;
+  defaultEntitlements?: Record<string, number>;
+}): BalanceSummary {
+  const { range, types, configs, settings, today, startYear, defaultEntitlements = {} } = input;
+  const currentYear = planYearOf(today, settings.planYearStartMonth);
+  if (range.year < startYear && range.year < currentYear) {
+    const current = computeProjectedBalances({ ...input, range: planYearRange(currentYear, settings.planYearStartMonth) });
+    const currentByType = new Map(current.byType.map((balance) => [balance.typeId, balance]));
+    const adjustedConfigs = configs.map((config) => {
+      const defaultEntitlement = defaultEntitlements[config.typeId];
+      const hasEntries = input.entries.some((entry) => entry.typeId === config.typeId && entry.start <= range.end && entry.end >= range.start);
+      const type = types.find((candidate) => candidate.id === config.typeId);
+      const hasSelectedFestival = type?.festivalOnly && [...input.calendar.holidays.values()].some((holiday) =>
+        holiday.source === 'custom' && holiday.optional && holiday.selected && holiday.date >= range.start && holiday.date <= range.end);
+      if (config.year === range.year && defaultEntitlement > 0 && config.entitlement === defaultEntitlement &&
+        !config.entitlementOverride && config.carryOver === 0 && !hasEntries && !hasSelectedFestival &&
+        currentByType.get(config.typeId)?.entitlement !== config.entitlement) {
+        return { ...config, entitlement: 0 };
+      }
+      return config;
+    });
+    return computeBalances({ ...input, configs: adjustedConfigs });
+  }
+  if (range.year <= startYear) return computeBalances(input);
+
+  let summary = computeBalances({ ...input, range: planYearRange(startYear, settings.planYearStartMonth) });
+  for (let year = startYear + 1; year <= range.year; year++) {
+    const previousByType = new Map(summary.byType.map((balance) => [balance.typeId, balance]));
+    const overrides = new Map(configs.filter((config) => config.year === year && config.entitlementOverride)
+      .map((config) => [config.typeId, config]));
+    const projectedConfigs = types.map((type) => {
+      const previous = previousByType.get(type.id);
+      const override = overrides.get(type.id);
+      return {
+        id: `${year}:${type.id}`,
+        year,
+        typeId: type.id,
+        entitlement: override?.entitlement ?? previous?.entitlement ?? 0,
+        carryOver: previous?.tracked ? Math.max(0, previous.remaining) : 0,
+      };
+    });
+    summary = computeBalances({ ...input, range: planYearRange(year, settings.planYearStartMonth), configs: projectedConfigs });
+  }
+  return summary;
 }
 
 /** Balance left for a type if `extraDays` were booked — used for the booking warning. */

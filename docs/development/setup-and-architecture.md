@@ -51,7 +51,7 @@ The full requirements are in [Requirement.md](../Requirement.md). Key implementa
 | Entries | [EntryDialog.tsx](../../src/components/EntryDialog.tsx) |
 | Balances | [balance.ts](../../src/domain/balance.ts), [BalancesPanel.tsx](../../src/components/BalancesPanel.tsx) |
 | Holidays | [holidayProfiles.ts](../../src/data/holidayProfiles.ts), [HolidaysDialog.tsx](../../src/components/HolidaysDialog.tsx) |
-| Suggested days off and insights | [opportunities.ts](../../src/domain/opportunities.ts), [insights.ts](../../src/domain/insights.ts) |
+| Bridge days and insights | [opportunities.ts](../../src/domain/opportunities.ts), [insights.ts](../../src/domain/insights.ts) |
 | Sharing and team views | [share.ts](../../src/data/share.ts), [TeamView.tsx](../../src/components/TeamView.tsx) |
 | Import and export | [TransferDialog.tsx](../../src/components/TransferDialog.tsx), [transfer.ts](../../src/data/transfer.ts) |
 | Settings | [SettingsDialog.tsx](../../src/components/SettingsDialog.tsx) |

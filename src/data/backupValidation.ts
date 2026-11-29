@@ -29,6 +29,7 @@ const holiday = z.object({
 }).passthrough();
 const balance = z.object({
   id, year: z.number().int(), typeId: id, entitlement: z.number(), carryOver: z.number(),
+  entitlementOverride: z.boolean().optional(),
 }).passthrough();
 const settings = z.object({
   id: z.literal('settings'), regionCode: z.string(),
@@ -42,6 +43,7 @@ const settings = z.object({
   leaveLabelColors: colors.optional(),
   deletedDefaultTypeIds: z.array(z.string()).optional(),
   maxLeaveDaysPerSuggestion: z.number().min(0).default(4),
+  balanceCarryStartYear: z.number().int().min(1).max(9998).optional(),
   onboarded: z.boolean(),
 }).passthrough();
 const schema = z.object({
