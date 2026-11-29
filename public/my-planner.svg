@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">My Planner</title>
+  <rect width="64" height="64" rx="14" fill="#93c5fd" />
+  <rect x="10" y="15" width="44" height="39" rx="7" fill="#fff" />
+  <path d="M10 26v-4a7 7 0 0 1 7-7h30a7 7 0 0 1 7 7v4Z" fill="#173879" />
+  <path d="M22 11v9m20-9v9" fill="none" stroke="#99f6d2" stroke-width="6" stroke-linecap="round" />
+  <path d="M21 46V33l11 9 11-9v13" fill="none" stroke="#1d4ed8" stroke-width="5"
+        stroke-linecap="round" stroke-linejoin="round" />
+</svg>
