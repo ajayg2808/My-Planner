@@ -1,6 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createType, deleteType, ensureYearData, renameType, saveType, saveTypeLeaveLabels, setBalance } from '../data/repository';
 import { MAX_LEAVE_LABELS } from '../domain/leaveLabels';
+import { planYearOf } from '../domain/calendar';
+import { suggestCategoryColor } from '../domain/color';
+import { createId } from '../domain/entries';
 import { bridgeRuleForType } from '../domain/opportunities';
 import type { BridgeRule } from '../domain/types';
 import { usePlanner } from '../state/PlannerProvider';
@@ -8,16 +11,34 @@ import { useToast } from '../state/toast';
 import { Modal } from './Modal';
 
 export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
-  const { types, entries, balanceByType, year } = usePlanner();
+  const { types, entries, balanceByType, year, settings, today } = usePlanner();
+  const currentYear = planYearOf(today, settings.planYearStartMonth);
+  const projected = year > (settings.balanceCarryStartYear ?? currentYear);
   const { notify } = useToast();
   const [newCategoryName, setNewCategoryName] = useState('');
-  const [newCategoryColor, setNewCategoryColor] = useState('#e59a7a');
+  const [newCategoryColor, setNewCategoryColor] = useState(() => suggestCategoryColor(types.map((type) => type.color)));
   const [newCategoryLabel, setNewCategoryLabel] = useState('paid');
   const [nameDrafts, setNameDrafts] = useState<Record<string, string>>({});
   const [leaveLabelDrafts, setLeaveLabelDrafts] = useState<Record<string, string>>({});
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [scrollToCategoryId, setScrollToCategoryId] = useState<string | null>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const deleteConfirmRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (confirmDeleteId) deleteConfirmRef.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
+  }, [confirmDeleteId]);
+
+  useEffect(() => {
+    if (!scrollToCategoryId) return;
+    const category = [...(listRef.current?.querySelectorAll<HTMLElement>('[data-type-id]') ?? [])]
+      .find((element) => element.dataset.typeId === scrollToCategoryId);
+    if (!category) return;
+    category.scrollIntoView({ block: 'start', inline: 'nearest' });
+    setScrollToCategoryId(null);
+  }, [scrollToCategoryId, types, balanceByType]);
 
   return (
     <Modal
@@ -25,6 +46,7 @@ export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
       description="Edit category details, labels, and yearly balances."
       size="lg"
       scrollable
+      bodyClassName="stick-bottom"
       onClose={onClose}
       footer={
         <>
@@ -39,15 +61,16 @@ export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
         <summary>Bridge-day rules</summary>
         <p className="hint">Strict leave must be less than mandatory holidays and non-working days combined. Strict and flexible leave together may equal, but not exceed, that total.</p>
       </details>
+      {projected && <p className="hint">Carry-over is calculated from the previous year's remaining balance. Entitlement is inherited until changed.</p>}
       {types.length === 0 && <p className="panel__summary">No categories yet.</p>}
-      <ul className="balance-list balance-management-list">
+      <ul className="balance-list balance-management-list" ref={listRef}>
         {types.map((type) => {
           const balance = balanceByType.get(type.id);
           if (!balance) return null;
           const entryCount = entries.filter((entry) => entry.typeId === type.id).length;
 
           return (
-            <li key={type.id} className="balance balance--managed">
+            <li key={type.id} className="balance balance--managed" data-type-id={type.id}>
               <input
                 type="color"
                 className="balance__managed-color"
@@ -111,6 +134,20 @@ export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
                     }}
                     />
                   </label>
+                  <label className="field balance__managed-field">
+                    <span>Bridge-day rule</span>
+                    <select
+                      aria-label={`${type.name} bridge-day rule`}
+                      value={bridgeRuleForType(type)}
+                      onChange={(event) => void saveType({ ...type, bridgeRule: event.target.value as BridgeRule })}
+                    >
+                      <option value="strict">Strict</option>
+                      <option value="flexible">Flexible</option>
+                      <option value="ignore">Ignore</option>
+                    </select>
+                  </label>
+                </div>
+                <div className="balance__managed-allowances">
                   <label className="field field--check balance__track">
                     <input
                       type="checkbox"
@@ -122,47 +159,30 @@ export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
                     />
                     <span>Tracks balance</span>
                   </label>
-                </div>
-                <div className="balance__managed-allowances">
-                  {type.countsAgainstBalance ? (
-                    <>
-                      <label className="field balance__managed-allowance">
-                        <span>Entitlement</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step={0.5}
-                          value={balance.entitlement}
-                          aria-label={`${type.name} entitlement`}
-                          onChange={(event) => void setBalance(year, type.id, { entitlement: Number(event.target.value) || 0 })}
-                        />
-                      </label>
-                      <label className="field balance__managed-allowance">
-                        <span>Carry-over</span>
-                        <input
-                          type="number"
-                          min={0}
-                          step={0.5}
-                          value={balance.carryOver}
-                          aria-label={`${type.name} carry-over`}
-                          onChange={(event) => void setBalance(year, type.id, { carryOver: Number(event.target.value) || 0 })}
-                        />
-                      </label>
-                    </>
-                  ) : (
-                    <span className="balance__manage-no-balance">No balance tracking</span>
-                  )}
                   <label className="field balance__managed-allowance">
-                    <span>Bridge-day rule</span>
-                    <select
-                      aria-label={`${type.name} bridge-day rule`}
-                      value={bridgeRuleForType(type)}
-                      onChange={(event) => void saveType({ ...type, bridgeRule: event.target.value as BridgeRule })}
-                    >
-                      <option value="strict">Strict</option>
-                      <option value="flexible">Flexible</option>
-                      <option value="ignore">Ignore</option>
-                    </select>
+                    <span>Entitlement</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={balance.entitlement}
+                      aria-label={`${type.name} entitlement`}
+                      disabled={!type.countsAgainstBalance}
+                      onChange={(event) => void setBalance(year, type.id, { entitlement: Number(event.target.value) || 0 })}
+                    />
+                  </label>
+                  <label className="field balance__managed-allowance">
+                    <span>Carry-over</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      value={balance.carryOver}
+                      aria-label={`${type.name} carry-over`}
+                      disabled={!type.countsAgainstBalance}
+                      readOnly={projected}
+                      onChange={(event) => void setBalance(year, type.id, { carryOver: Number(event.target.value) || 0 })}
+                    />
                   </label>
                 </div>
               </div>
@@ -177,9 +197,9 @@ export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
                 Delete
               </button>
               {confirmDeleteId === type.id && (
-                <div className="balance__delete-confirm" role="alert">
+                <div className="balance__delete-confirm" role="alert" ref={deleteConfirmRef}>
                   <p>
-                    Delete {type.name}? This removes {entryCount} {entryCount === 1 ? 'entry' : 'entries'} and its yearly allowances.
+                    Delete <strong>{type.name}</strong>? This removes <strong>{entryCount}</strong> {entryCount === 1 ? 'entry' : 'entries'} and its yearly allowances.
                   </p>
                   <div className="balance__delete-actions">
                     <button type="button" className="button button--small" disabled={Boolean(deletingId)} onClick={() => setConfirmDeleteId(null)}>
@@ -212,7 +232,7 @@ export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
         })}
       </ul>
 
-      <div className="balance-category-form">
+      <div className={`balance-category-form${confirmDeleteId ? ' is-confirming' : ''}`}>
         <h3>Add category</h3>
         <input
           type="color"
@@ -247,18 +267,22 @@ export function BalanceManagementDialog({ onClose }: { onClose: () => void }) {
           onClick={async () => {
             setAdding(true);
             try {
+              const categoryId = createId();
               const created = await createType(
                 newCategoryName.trim(),
                 newCategoryColor,
                 newCategoryLabel.trim().toLowerCase() === 'paid',
                 newCategoryLabel.trim() || undefined,
+                categoryId,
               );
               if (!created) {
                 notify(`A maximum of ${MAX_LEAVE_LABELS} unique labels is allowed. Category was not added.`, 'warning');
                 return;
               }
               await ensureYearData(year);
+              setScrollToCategoryId(categoryId);
               setNewCategoryName('');
+              setNewCategoryColor(suggestCategoryColor([...types.map((type) => type.color), newCategoryColor]));
               notify('Category added.', 'success');
             } catch {
               notify('Could not add the category. Please try again.', 'danger');

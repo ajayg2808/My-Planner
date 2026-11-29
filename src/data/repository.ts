@@ -1,4 +1,6 @@
-import { addDays } from '../domain/date';
+import { addDays, todayISO } from '../domain/date';
+import { planYearOf } from '../domain/calendar';
+import { MAX_DISPLAY_NAME_LENGTH } from '../domain/displayName';
 import { createId, normaliseEntry, splitEntry } from '../domain/entries';
 import type {
   BalanceConfig,
@@ -24,8 +26,15 @@ export async function getSettings(): Promise<Settings> {
 }
 
 export async function updateSettings(patch: Partial<Settings>): Promise<void> {
+  if (patch.displayName !== undefined && patch.displayName.length > MAX_DISPLAY_NAME_LENGTH) {
+    throw new Error(`Display name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer.`);
+  }
   const current = await getSettings();
-  await db.settings.put({ ...current, ...patch, id: 'settings' });
+  const updated: Settings = { ...current, ...patch, id: 'settings' };
+  if (patch.planYearStartMonth !== undefined && patch.planYearStartMonth !== current.planYearStartMonth && patch.balanceCarryStartYear === undefined) {
+    updated.balanceCarryStartYear = planYearOf(todayISO(), patch.planYearStartMonth);
+  }
+  await db.settings.put(updated);
 }
 
 /** Calendar years a plan year touches. */
@@ -65,7 +74,11 @@ export async function ensureRegionHolidays(regionCode: string, years: number[]):
 }
 
 export async function ensureYearData(year: number): Promise<void> {
-  const settings = await getSettings();
+  let settings = await getSettings();
+  if (settings.balanceCarryStartYear === undefined) {
+    await updateSettings({ balanceCarryStartYear: planYearOf(todayISO(), settings.planYearStartMonth) });
+    settings = await getSettings();
+  }
   const years = calendarYears(year, settings.planYearStartMonth);
   await ensureRegionHolidays(settings.regionCode, years);
   await ensureBalanceDefaults(year);
@@ -73,6 +86,8 @@ export async function ensureYearData(year: number): Promise<void> {
 
 export async function ensureBalanceDefaults(year: number): Promise<void> {
   const types = await db.dayTypes.toArray();
+  const settings = (await db.settings.get('settings')) ?? DEFAULT_SETTINGS;
+  const currentYear = planYearOf(todayISO(), settings.planYearStartMonth);
   const existing = await db.balances.where('year').equals(year).toArray();
   const known = new Set(existing.map((b) => b.typeId));
   const rows = types
@@ -81,7 +96,7 @@ export async function ensureBalanceDefaults(year: number): Promise<void> {
       id: `${year}:${type.id}`,
       year,
       typeId: type.id,
-      entitlement: DEFAULT_ENTITLEMENTS[type.id] ?? 0,
+      entitlement: year < currentYear ? 0 : DEFAULT_ENTITLEMENTS[type.id] ?? 0,
       carryOver: 0,
     }));
   if (rows.length) await db.balances.bulkPut(rows);
@@ -289,11 +304,13 @@ export async function setBalance(
   const id = `${year}:${typeId}`;
   const existing = await db.balances.get(id);
   await db.balances.put({
+    ...existing,
     id,
     year,
     typeId,
     entitlement: values.entitlement ?? existing?.entitlement ?? 0,
     carryOver: values.carryOver ?? existing?.carryOver ?? 0,
+    ...(values.entitlement !== undefined ? { entitlementOverride: true } : {}),
   });
 }
 
@@ -437,10 +454,11 @@ export async function createType(
   color: string,
   countsAgainstBalance: boolean,
   leaveLabel: DayType['leaveLabel'],
+  id = createId(),
 ): Promise<boolean> {
   const [types, settings] = await Promise.all([db.dayTypes.toArray(), getSettings()]);
   const type: DayType = {
-    id: createId(),
+    id,
     name,
     color,
     countsAgainstBalance,
@@ -455,7 +473,7 @@ export async function createType(
   const leaveLabelColors = assignLeaveLabelColors([...types, candidateType], settings.leaveLabelColors);
   const typeWithLabels = updateLeaveLabels(type, leaveLabel ?? '', leaveLabelColors);
   await db.transaction('rw', [db.settings, db.dayTypes], async () => {
-    await db.dayTypes.put(typeWithLabels);
+    await db.dayTypes.add(typeWithLabels);
     await db.settings.put({ ...settings, leaveLabelColors });
   });
   return true;

@@ -1,5 +1,5 @@
 import { makeISO } from '../domain/date';
-import type { ISODate } from '../domain/types';
+import type { Holiday, ISODate } from '../domain/types';
 
 export type HolidayRule =
   | { kind: 'fixed'; month: number; day: number; name: string }
@@ -195,6 +195,22 @@ function nthWeekdayOf(year: number, month: number, weekday: number, nth: number)
 export interface GeneratedHoliday {
   date: ISODate;
   name: string;
+}
+
+export function withRegionHolidayDefaults(regionCode: string, startYear: number, endYear: number, holidays: Holiday[]): Holiday[] {
+  if (regionCode === 'NONE') return holidays;
+  const result = [...holidays];
+  const known = new Set(holidays.map((holiday) => holiday.id));
+  for (let year = startYear; year <= endYear; year++) {
+    for (const holiday of holidaysForYear(regionCode, year)) {
+      const id = `region:${regionCode}:${holiday.date}`;
+      if (!known.has(id)) {
+        result.push({ ...holiday, id, source: 'region', regionCode, hidden: false });
+        known.add(id);
+      }
+    }
+  }
+  return result;
 }
 
 /** Resolve a region profile into concrete dates for one calendar year. */

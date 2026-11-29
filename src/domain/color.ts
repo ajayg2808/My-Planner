@@ -1,6 +1,30 @@
 const DARK_TEXT = '#2a1f17';
 const LIGHT_TEXT = '#ffffff';
 
+const CATEGORY_COLORS = [
+  '#e59a7a', '#a8c77d', '#79bec4', '#b69ad1', '#e3b76d', '#8ca7d6',
+  '#d98291', '#86ba9d', '#c4a18c', '#8fb6b0', '#d2a4bb', '#a4add2',
+];
+
+export function suggestCategoryColor(existingColors: string[]): string {
+  const used = new Set(existingColors.map((color) => {
+    const value = color.trim().toLowerCase();
+    return /^#[0-9a-f]{3}$/.test(value) ? `#${[...value.slice(1)].map((digit) => digit + digit).join('')}` : value;
+  }));
+
+  for (let offset = 0; offset <= 255; offset++) {
+    for (const adjustment of offset === 0 ? [0] : [-offset, offset]) {
+      for (const base of CATEGORY_COLORS) {
+        const channels = [1, 3, 5].map((index) =>
+          Math.max(0, Math.min(255, parseInt(base.slice(index, index + 2), 16) + adjustment)));
+        const candidate = `#${channels.map((value) => value.toString(16).padStart(2, '0')).join('')}`;
+        if (!used.has(candidate)) return candidate;
+      }
+    }
+  }
+  return CATEGORY_COLORS[0];
+}
+
 function channel(value: number): number {
   const scaled = value / 255;
   return scaled <= 0.03928 ? scaled / 12.92 : ((scaled + 0.055) / 1.055) ** 2.4;

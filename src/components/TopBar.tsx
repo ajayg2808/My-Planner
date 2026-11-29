@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 import { ChevronLeft, ChevronRight, Menu, X } from 'lucide-react';
 import { planYearOf } from '../domain/calendar';
 import { lengthInDays } from '../domain/date';
+import { truncateDisplayName } from '../domain/displayName';
 import type { ISODate, PlanYearRange } from '../domain/types';
 import { usePlanner } from '../state/PlannerProvider';
 
@@ -59,9 +60,48 @@ export function TopBar({
 }: TopBarProps) {
   const { year, setYear, range, settings, today } = usePlanner();
   const currentYear = planYearOf(today, settings.planYearStartMonth);
-  const displayName = settings.displayName?.trim() || 'User';
+  const fullDisplayName = settings.displayName?.trim() || 'User';
+  const displayName = truncateDisplayName(fullDisplayName);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [identityFits, setIdentityFits] = useState(false);
+  const topbarRef = useRef<HTMLElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  const identityRef = useRef<HTMLSpanElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const topbar = topbarRef.current;
+    const actions = actionsRef.current;
+    const identity = identityRef.current;
+    if (!topbar || !actions || !identity) return;
+
+    const update = () => {
+      const style = getComputedStyle(topbar);
+      const visible = (element: Element) => getComputedStyle(element).display !== 'none';
+      const barChildren = [...topbar.children].filter(visible);
+      const brand = topbar.querySelector<HTMLElement>('.topbar__brand');
+      if (!brand) return;
+      const brandStyle = getComputedStyle(brand);
+      const brandWidth = [...brand.children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0) +
+        parseFloat(brandStyle.columnGap || '0') * Math.max(0, brand.children.length - 1);
+      const barWidth = barChildren.reduce((sum, child) =>
+        sum + (child === brand ? brandWidth : child === actions ? 0 : child.getBoundingClientRect().width), 0);
+      const actionChildren = [...actions.children].filter((child) => child !== identity && visible(child));
+      const actionStyle = getComputedStyle(actions);
+      const actionWidth = actionChildren.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
+      const identityWidth = Math.min(180, identity.scrollWidth);
+      const required = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + barWidth + actionWidth + identityWidth +
+        parseFloat(style.columnGap || '0') * Math.max(0, barChildren.length - 1) +
+        parseFloat(actionStyle.columnGap || '0') * actionChildren.length;
+      setIdentityFits(topbar.clientWidth >= required);
+    };
+
+    const observer = new ResizeObserver(update);
+    observer.observe(topbar);
+    observer.observe(identity);
+    update();
+    return () => observer.disconnect();
+  }, [displayName, year, currentYear]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -88,7 +128,7 @@ export function TopBar({
   };
 
   return (
-    <header className="topbar">
+    <header className="topbar" ref={topbarRef}>
       <TopBarBrand range={range} today={today} />
 
       <div className="topbar__year" role="group" aria-label="Plan year">
@@ -126,10 +166,10 @@ export function TopBar({
         ))}
       </div>
 
-      <div className="topbar__actions">
+      <div className="topbar__actions" ref={actionsRef}>
         <label className="field field--check field--compact topbar__priority">
           <input type="checkbox" checked={showBridges} onChange={(event) => onToggleBridges(event.target.checked)} />
-          <span>Suggested days off</span>
+          <span>Bridge Days</span>
         </label>
         <button type="button" className="button button--primary topbar__priority" onClick={onNewEntry}>
           New entry
@@ -146,9 +186,9 @@ export function TopBar({
         <button type="button" className="button topbar__desktop-action" onClick={onOpenGuide} ref={guideButtonRef}>
           Guide
         </button>
-        <span className="topbar__identity">
+        <span className={`topbar__identity${identityFits ? ' topbar__identity--fits' : ''}`} ref={identityRef}>
           <span className={`status-dot${online ? '' : ' is-offline'}`} role="img" aria-label={online ? 'Online' : 'Offline'} title={online ? 'Online' : 'Offline'} />
-          <span className="topbar__display-name" title={displayName}>{displayName}</span>
+          <span className="topbar__display-name" title={fullDisplayName}>{displayName}</span>
         </span>
         <div className="topbar__overflow" ref={menuRef}>
           <button
@@ -165,9 +205,9 @@ export function TopBar({
           </button>
           {menuOpen && (
             <div className="topbar__overflow-panel" id="topbar-more-options" role="group" aria-label="More actions">
-              <div className="topbar__overflow-identity">
+              <div className={`topbar__overflow-identity${identityFits ? ' topbar__overflow-identity--hidden' : ''}`}>
                 <span className={`status-dot${online ? '' : ' is-offline'}`} role="img" aria-label={online ? 'Online' : 'Offline'} title={online ? 'Online' : 'Offline'} />
-                <span>{displayName}</span>
+                <span title={fullDisplayName}>{displayName}</span>
               </div>
               <div className="topbar__overflow-year" role="group" aria-label="Plan year">
                 <span>Plan year</span>
@@ -196,7 +236,7 @@ export function TopBar({
               </div>
               <label className="field field--check topbar__overflow-priority">
                 <input type="checkbox" checked={showBridges} onChange={(event) => onToggleBridges(event.target.checked)} />
-                <span>Suggested days off</span>
+                <span>Bridge Days</span>
               </label>
               <button type="button" className="button button--primary topbar__overflow-priority" onClick={() => runMenuAction(onNewEntry)}>New entry</button>
               <button type="button" className="button topbar__overflow-priority" onClick={() => runMenuAction(onOpenHolidays)}>Holidays</button>

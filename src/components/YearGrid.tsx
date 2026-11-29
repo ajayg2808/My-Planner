@@ -259,7 +259,7 @@ export function YearGrid({
                   (info) =>
                     `${typeById.get(info.entry.typeId)?.name ?? 'Entry'}${info.half ? ' (half day)' : ''}, ${info.entry.status}`,
                 ),
-                isBridge && 'suggested day off',
+                isBridge && 'bridge day',
               ]
                 .filter(Boolean)
                 .join(', ');

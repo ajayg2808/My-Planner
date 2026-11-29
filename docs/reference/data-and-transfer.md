@@ -15,6 +15,10 @@ My Planner stores data in IndexedDB in the browser. Data belongs to the browser 
 | `settings` | `settings` | Planner preferences. |
 | `team` | `id` | Imported read-only team availability. |
 
+Future plan-year balances are calculated from the previous year's remaining balance, clamped to zero, plus the inherited entitlement. An explicit entitlement change takes effect in that year and is inherited by later years. Tentative leave is included when the corresponding setting is enabled. Missing past-year balances start at zero; existing past-year balances are preserved. Previously stored future balance records are retained, but their values are recalculated unless the entitlement is explicitly changed. The projection baseline and entitlement edits are included in backups.
+
+Older versions could create default entitlement records for past years without an edit marker. When such a record has no entries or carry-over and differs from the current entitlement, the planner displays zero without changing the saved record. An old manual entry equal to the default cannot be distinguished from an automatic default; re-enter the intended entitlement in that year to mark it as explicit.
+
 ## Holidays
 
 The built-in rule-based profiles cover Germany, the UK, the USA, India, France, the Netherlands, Spain, Italy, and the UAE, as well as a no-holidays option. Rules support any year. Lunar or regional festivals and weekend substitution days are not generated; add them as custom holidays when needed. Each profile includes a note about its coverage.

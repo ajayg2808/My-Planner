@@ -20,6 +20,8 @@ The production service worker caches previously loaded same-origin resources. De
 
 In a standalone repository, enable **Settings > Pages > Source: GitHub Actions**. The included [deployment workflow](../../.github/workflows/deploy.yml) builds and deploys pushes to the `deploy` branch and can also be started manually. It builds the complete application, including the Markdown user guide.
 
+The repository's **Settings > Environments > github-pages > Deployment branches and tags** must allow `deploy`. If using selected branches and tags, add a branch rule for `deploy` and retain any other required rules. If the environment allows only protected branches, protect `deploy` or update the environment policy. After changing the policy, rerun the failed deployment job. Environment rules are repository settings and cannot be changed by this workflow.
+
 After a successful deployment, the workflow creates a `major.minor.fix` release with generated release notes. It counts commits since the nearest reachable version tag:
 
 | Commits | Version change |

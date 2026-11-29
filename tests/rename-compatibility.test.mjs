@@ -9,6 +9,8 @@ let database;
 let repository;
 let buildICS;
 let validateBackup;
+let suggestCategoryColor;
+let truncateDisplayName;
 
 before(async () => {
   server = await createServer({
@@ -19,10 +21,48 @@ before(async () => {
   repository = await server.ssrLoadModule('/src/data/repository.ts');
   ({ buildICS } = await server.ssrLoadModule('/src/data/ics.ts'));
   ({ validateBackup } = await server.ssrLoadModule('/src/data/backupValidation.ts'));
+  ({ suggestCategoryColor } = await server.ssrLoadModule('/src/domain/color.ts'));
+  ({ truncateDisplayName } = await server.ssrLoadModule('/src/domain/displayName.ts'));
 });
 
 after(async () => {
   await server?.close();
+});
+
+test('category color suggestions avoid existing colors and continue beyond the base palette', () => {
+  const colors = database.DEFAULT_TYPES.map((type) => type.color);
+  assert.equal(suggestCategoryColor(colors), '#e59a7a');
+  for (let index = 0; index < 50; index++) {
+    const suggested = suggestCategoryColor(colors);
+    assert.match(suggested, /^#[0-9a-f]{6}$/);
+    assert.ok(!colors.some((color) => color.toLowerCase() === suggested));
+    colors.push(suggested);
+  }
+  assert.notEqual(suggestCategoryColor(['#E59A7A']), '#e59a7a');
+});
+
+test('display names are limited without splitting Unicode characters', () => {
+  assert.equal(truncateDisplayName('abcdefghijklmnop'), 'abcdefghijkl');
+  assert.equal(truncateDisplayName('abcdefghijk😀'), 'abcdefghijk');
+  assert.equal(truncateDisplayName('abcdefghij😀extra'), 'abcdefghij😀');
+});
+
+test('rejects new overlong display names without changing stored settings', async (t) => {
+  const get = t.mock.method(database.db.settings, 'get', async () => database.DEFAULT_SETTINGS);
+  const put = t.mock.method(database.db.settings, 'put', async () => {});
+  await assert.rejects(repository.updateSettings({ displayName: 'thirteenchars' }), /12 characters/);
+  assert.equal(get.mock.callCount(), 0);
+  assert.equal(put.mock.callCount(), 0);
+});
+
+test('preserves a legacy long display name when changing unrelated settings', async (t) => {
+  const { db, DEFAULT_SETTINGS, DEFAULT_TYPES } = database;
+  const legacy = { ...DEFAULT_SETTINGS, displayName: 'A previously saved long display name' };
+  t.mock.method(db.settings, 'get', async () => legacy);
+  t.mock.method(db.dayTypes, 'toArray', async () => DEFAULT_TYPES);
+  const put = t.mock.method(db.settings, 'put', async () => {});
+  await repository.updateSettings({ theme: 'dark' });
+  assert.equal(put.mock.calls[0].arguments[0].displayName, legacy.displayName);
 });
 
 const entry = {
@@ -63,6 +103,15 @@ test('older backups without a display name remain valid', () => {
   assert.deepEqual(validateBackup(legacyBackup), legacyBackup);
 });
 
+test('older backups retain display names longer than the current limit', () => {
+  const legacyBackup = {
+    app: 'my-planner', version: 1, exportedAt: '2026-11-24T00:00:00.000Z',
+    settings: { ...database.DEFAULT_SETTINGS, displayName: 'A previously saved long display name' },
+    dayTypes: database.DEFAULT_TYPES, entries: [], holidays: [], balances: [],
+  };
+  assert.deepEqual(validateBackup(legacyBackup), legacyBackup);
+});
+
 test('category rename trims the name and rejects empty or missing categories', async (t) => {
   const update = t.mock.method(database.db.dayTypes, 'update', async (id) => id === 'missing' ? 0 : 1);
   assert.equal(await repository.renameType('vacation', '  General Leave  '), true);
@@ -70,6 +119,28 @@ test('category rename trims the name and rejects empty or missing categories', a
   assert.equal(await repository.renameType('vacation', '   '), false);
   assert.equal(update.mock.callCount(), 1);
   assert.equal(await repository.renameType('missing', 'Leave'), false);
+});
+
+test('category creation uses the requested ID without overwriting existing categories', async (t) => {
+  const { db, DEFAULT_SETTINGS, DEFAULT_TYPES } = database;
+  t.mock.method(db.settings, 'get', async () => DEFAULT_SETTINGS);
+  t.mock.method(db.settings, 'put', async () => {});
+  t.mock.method(db.dayTypes, 'toArray', async () => DEFAULT_TYPES);
+  const add = t.mock.method(db.dayTypes, 'add', async () => {});
+  t.mock.method(db, 'transaction', async (...args) => args.at(-1)());
+  assert.equal(await repository.createType('New category', '#123456', true, 'paid', 'category-id'), true);
+  assert.equal(add.mock.calls[0].arguments[0].id, 'category-id');
+});
+
+test('category creation leaves settings unchanged if the ID already exists', async (t) => {
+  const { db, DEFAULT_SETTINGS, DEFAULT_TYPES } = database;
+  t.mock.method(db.settings, 'get', async () => DEFAULT_SETTINGS);
+  const putSettings = t.mock.method(db.settings, 'put', async () => {});
+  t.mock.method(db.dayTypes, 'toArray', async () => DEFAULT_TYPES);
+  t.mock.method(db.dayTypes, 'add', async () => { throw new Error('Duplicate category ID'); });
+  t.mock.method(db, 'transaction', async (...args) => args.at(-1)());
+  await assert.rejects(repository.createType('New category', '#123456', true, 'paid', 'vacation'), /Duplicate category ID/);
+  assert.equal(putSettings.mock.callCount(), 0);
 });
 
 test('onboarding saves the display name and creates the default 30-day allowance', async (t) => {

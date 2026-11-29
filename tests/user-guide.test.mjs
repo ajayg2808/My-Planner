@@ -35,7 +35,7 @@ test('guide renders Markdown sections, screenshots, and a Back button', () => {
   assert.match(html, /<button[^>]*>Back<\/button>/);
   assert.match(html, /<nav[^>]*aria-label="Guide sections"/);
   for (const id of ['getting-started', 'calendar-and-entries', 'categories-and-balances',
-    'holidays-and-festivals', 'suggested-days-off', 'settings-and-insights',
+    'holidays-and-festivals', 'bridge-days', 'settings-and-insights',
     'backups-and-sharing', 'frequently-asked-questions']) {
     assert.ok(html.includes(`id="${id}"`), `Missing section: ${id}`);
   }

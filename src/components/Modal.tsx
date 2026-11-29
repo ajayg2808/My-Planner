@@ -9,9 +9,10 @@ interface ModalProps {
   footer?: ReactNode;
   size?: 'sm' | 'md' | 'lg';
   scrollable?: boolean;
+  bodyClassName?: string;
 }
 
-export function Modal({ title, description, onClose, children, footer, size = 'md', scrollable = true }: ModalProps) {
+export function Modal({ title, description, onClose, children, footer, size = 'md', scrollable = true, bodyClassName }: ModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const returnFocusTo = useRef<Element | null>(null);
 
@@ -70,7 +71,7 @@ export function Modal({ title, description, onClose, children, footer, size = 'm
             ✕
           </button>
         </header>
-        <div className="modal__body">{children}</div>
+        <div className={`modal__body${bodyClassName ? ` ${bodyClassName}` : ''}`}>{children}</div>
         {footer && <footer className="modal__footer">{footer}</footer>}
       </div>
     </div>,

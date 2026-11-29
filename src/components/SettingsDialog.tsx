@@ -8,6 +8,7 @@ import {
 } from '../data/repository';
 import { readableTextColor } from '../domain/color';
 import { formatDate, MONTH_NAMES, WEEKDAY_NAMES, WEEKDAY_SHORT, weekday } from '../domain/date';
+import { MAX_DISPLAY_NAME_LENGTH } from '../domain/displayName';
 import { leaveLabelColor, parseLeaveLabels } from '../domain/leaveLabels';
 import { bridgeRuleForType } from '../domain/opportunities';
 import type { Settings } from '../domain/types';
@@ -92,11 +93,20 @@ export function SettingsDialog({ onClose, onReset, onEditCategories, onEditHolid
           <span>Display name</span>
           <input
             type="text"
-            maxLength={80}
+            maxLength={MAX_DISPLAY_NAME_LENGTH}
             value={displayName}
             placeholder="User"
             onChange={(event) => setDisplayName(event.target.value)}
-            onBlur={(event) => patch({ displayName: event.target.value.trim() })}
+            onBlur={(event) => {
+              const name = event.target.value.trim();
+              if (name === (settings.displayName ?? '').trim()) return;
+              if (name.length > MAX_DISPLAY_NAME_LENGTH) {
+                notify(`Display name must be ${MAX_DISPLAY_NAME_LENGTH} characters or fewer.`, 'warning');
+                setDisplayName(settings.displayName ?? '');
+                return;
+              }
+              patch({ displayName: name });
+            }}
           />
         </label>
 

@@ -58,6 +58,7 @@ export interface BalanceConfig {
   typeId: string;
   entitlement: number;
   carryOver: number;
+  entitlementOverride?: boolean;
 }
 
 export interface Settings {
@@ -75,6 +76,7 @@ export interface Settings {
   leaveLabelColors?: Record<string, string>;
   deletedDefaultTypeIds?: string[];
   maxLeaveDaysPerSuggestion: number;
+  balanceCarryStartYear?: number;
   onboarded: boolean;
 }
 

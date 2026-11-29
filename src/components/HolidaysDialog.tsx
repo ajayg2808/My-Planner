@@ -68,7 +68,7 @@ export function HolidaysDialog({ onClose }: { onClose: () => void }) {
           </select>
         </div>
         <div className="dialog-tools__row dialog-tools__row--entry">
-          <input type="date" value={date} min={range.start} max={range.end} onChange={(event) => setDate(event.target.value)} />
+          <input type="date" aria-label="Holiday date" value={date} min={range.start} max={range.end} onChange={(event) => setDate(event.target.value)} />
           <input
             type="text"
             value={name}
@@ -101,46 +101,50 @@ export function HolidaysDialog({ onClose }: { onClose: () => void }) {
           No public holidays in this plan year. Pick a region profile in Settings or add your own above.
         </p>
       ) : (
-        <ul className="holiday-list">
+        <ul className="holiday-list holiday-list--editable">
           {inYear.map((holiday) => (
             <li key={holiday.id} className={holiday.hidden ? 'is-hidden' : undefined}>
               <span className="holiday-list__date">
                 {WEEKDAY_SHORT[weekday(holiday.date)]} {formatDate(holiday.date, settings.dateFormat)}
               </span>
-              <input
-                type="text"
-                value={holiday.name}
-                aria-label={`Name of holiday on ${holiday.date}`}
-                onChange={(event) => void renameHoliday(holiday.id, event.target.value)}
-              />
-              <span className={`tag${holiday.source === 'custom' ? ' tag--custom' : ''}`}>
+              <div className="holiday-list__name" data-value={holiday.name}>
+                <textarea
+                  rows={1}
+                  value={holiday.name}
+                  aria-label={`Name of holiday on ${holiday.date}`}
+                  onChange={(event) => void renameHoliday(holiday.id, event.target.value)}
+                />
+              </div>
+              <span className={`tag holiday-list__tag${holiday.source === 'custom' ? ' tag--custom' : ''}`}>
                 {holiday.optional ? 'Festival · optional' : holiday.source === 'custom' ? 'Company' : 'Public'}
               </span>
-              {holiday.optional && (
-                <label className="holiday-option">
-                  <input
-                    type="checkbox"
-                    checked={holiday.selected ?? false}
-                    aria-label={`Take ${holiday.name} off`}
-                    onChange={(event) => void setHolidaySelected(holiday.id, event.target.checked)}
-                  />
-                  <span>Take off</span>
-                </label>
-              )}
-              <button
-                type="button"
-                className="button button--small"
-                onClick={() => void setHolidayHidden(holiday.id, !holiday.hidden)}
-              >
-                {holiday.hidden ? 'Restore' : 'Hide'}
-              </button>
-              <button
-                type="button"
-                className="button button--small button--danger"
-                onClick={() => void deleteHoliday(holiday.id)}
-              >
-                Delete
-              </button>
+              <div className="holiday-list__actions">
+                {holiday.optional && (
+                  <label className="holiday-option">
+                    <input
+                      type="checkbox"
+                      checked={holiday.selected ?? false}
+                      aria-label={`Take ${holiday.name} off`}
+                      onChange={(event) => void setHolidaySelected(holiday.id, event.target.checked)}
+                    />
+                    <span>Take off</span>
+                  </label>
+                )}
+                <button
+                  type="button"
+                  className="button button--small"
+                  onClick={() => void setHolidayHidden(holiday.id, !holiday.hidden)}
+                >
+                  {holiday.hidden ? 'Restore' : 'Hide'}
+                </button>
+                <button
+                  type="button"
+                  className="button button--small button--danger"
+                  onClick={() => void deleteHoliday(holiday.id)}
+                >
+                  Delete
+                </button>
+              </div>
             </li>
           ))}
         </ul>

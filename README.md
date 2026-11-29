@@ -6,7 +6,7 @@ My Planner is a year-at-a-glance tool for planning time off, holidays, and longe
 
 - Plan entries across a year or review them in a list.
 - Track leave categories, balances, holidays, and festivals.
-- Find suggested days off and explore planning insights.
+- Find bridge days and explore planning insights.
 - Share a read-only plan and compare team availability.
 - Import and export data, calendars, and reports.
 - Use previously loaded parts of the app offline.

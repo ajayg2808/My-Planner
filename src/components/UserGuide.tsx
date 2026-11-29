@@ -3,7 +3,7 @@ const sections = [
   { id: 'guide-calendar', label: 'Calendar and entries' },
   { id: 'guide-balances', label: 'Categories and balances' },
   { id: 'guide-holidays', label: 'Holidays and festivals' },
-  { id: 'guide-opportunities', label: 'Suggested days off' },
+  { id: 'guide-opportunities', label: 'Bridge Days' },
   { id: 'guide-settings', label: 'Settings and insights' },
   { id: 'guide-data', label: 'Backups and sharing' },
   { id: 'guide-faq', label: 'FAQs' },
@@ -54,7 +54,7 @@ export function UserGuide() {
             <p>In Balances, select Manage categories to add, rename, recolor, or delete a category and set its allowance for the displayed plan year.</p>
             <dl className="guide__terms">
               <div><dt>Entitlement</dt><dd>The number of days available for that category in the plan year.</dd></div>
-              <div><dt>Carry-over</dt><dd>Additional days brought into that year. Total available is entitlement plus carry-over.</dd></div>
+              <div><dt>Carry-over</dt><dd>Future years carry forward the previous year's remaining balance, or zero if overdrawn. Entitlements are inherited until changed.</dd></div>
               <div><dt>Taken, planned, tentative</dt><dd>Taken is confirmed leave before today; planned is confirmed leave from today onward. Tentative leave is shown separately.</dd></div>
               <div><dt>Remaining</dt><dd>Total available minus taken and planned days, and tentative days if that setting is enabled.</dd></div>
               <div><dt>Tracks balance</dt><dd>Controls whether the category has an allowance. A category without balance tracking can still be used for entries.</dd></div>
@@ -74,7 +74,7 @@ export function UserGuide() {
           </section>
 
           <section id="guide-opportunities" className="guide__section">
-            <h3>Suggested days off</h3>
+            <h3>Bridge Days</h3>
             <p>Opportunities finds breaks of at least four days that include a weekday holiday or festival and at least one ordinary leave day. Ordinary weekends alone are not suggested. Choose the category to use for ordinary leave with Book suggestions as.</p>
             <p>The multiplier compares total days in the suggested break with the new leave days to book. Existing bookings in the suggested range are considered when applying the rules. A warning appears when the suggested category has insufficient balance.</p>
             <dl className="guide__terms">
@@ -82,7 +82,7 @@ export function UserGuide() {
               <div><dt>Flexible</dt><dd>Flexible leave can fill the gap: strict and flexible leave together may equal, but not exceed, those days.</dd></div>
               <div><dt>Ignore</dt><dd>That category is not counted in either leave-rule total.</dd></div>
             </dl>
-            <p>Set each rule in Manage categories. Accept adds ordinary leave as tentative and selects any suggested festival holidays. Use Suggested days off in the toolbar to show or hide calendar markers.</p>
+            <p>Set each rule in Manage categories. Accept adds ordinary leave as tentative and selects any suggested festival holidays. Use Bridge Days in the toolbar to show or hide calendar markers.</p>
           </section>
 
           <section id="guide-settings" className="guide__section">
