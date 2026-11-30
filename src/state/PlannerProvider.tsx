@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { db, DEFAULT_ENTITLEMENTS, DEFAULT_SETTINGS, DEFAULT_TYPES } from '../data/db';
-import { withRegionHolidayDefaults } from '../data/holidayProfiles';
+import { withRecurringHolidayDefaults, withRegionHolidayDefaults } from '../data/holidayProfiles';
 import { ensureYearData } from '../data/repository';
 import { computeProjectedBalances, type BalanceSummary, type TypeBalance } from '../domain/balance';
 import { buildCalendar, planYearOf, planYearRange, type PlannerCalendar } from '../domain/calendar';
@@ -83,8 +83,11 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
     );
     const range = planYearRange(year, startMonth);
     const carryStartYear = effectiveSettings.balanceCarryStartYear ?? planYearOf(today, startMonth);
-    const calendarHolidays = withRegionHolidayDefaults(
+    const regionalHolidays = withRegionHolidayDefaults(
       effectiveSettings.regionCode, Math.min(year, carryStartYear), year + (startMonth === 1 ? 0 : 1), safeHolidays,
+    );
+    const calendarHolidays = withRecurringHolidayDefaults(
+      effectiveSettings.regionCode, Math.min(year, carryStartYear), year + (startMonth === 1 ? 0 : 1), regionalHolidays, effectiveSettings.holidayCopyRules ?? [],
     );
     const calendar = buildCalendar(effectiveSettings, calendarHolidays);
     const yearEntries = safeEntries

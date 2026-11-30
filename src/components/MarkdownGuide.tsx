@@ -2,6 +2,7 @@ import { Children, useEffect, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import type { ISODate, PlanYearRange } from '../domain/types';
 import { TopBarBrand } from './TopBar';
+import { Footer } from './Footer';
 import guide from '../../docs/uder-guide/user-guide.md?raw';
 
 const screenshots = import.meta.glob<string>('../../docs/uder-guide/*.png', { eager: true, query: '?url', import: 'default' });
@@ -55,6 +56,7 @@ export default function UserGuide({ onBack, range, today }: { onBack: () => void
           </ReactMarkdown>
         </main>
       </div>
+      <Footer />
     </div>
   );
 }

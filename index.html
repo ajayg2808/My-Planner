@@ -3,14 +3,29 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="description" content="My Planner: year-at-a-glance planning for leaves, vacations and long weekends. Works offline." />
+    <meta name="description" content="Plan leave, holidays and longer breaks with My Planner. Track balances, find bridge days and keep your plan private in your browser." />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="My Planner" />
+    <meta property="og:title" content="My Planner | Leave and Holiday Planner" />
+    <meta property="og:description" content="Plan leave, holidays and longer breaks with My Planner. Track balances, find bridge days and keep your plan private in your browser." />
+    <meta name="twitter:card" content="summary" />
+    <meta name="twitter:title" content="My Planner | Leave and Holiday Planner" />
+    <meta name="twitter:description" content="Plan leave, holidays and longer breaks with My Planner. Track balances, find bridge days and keep your plan private in your browser." />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" type="image/svg+xml" href="./my-planner.svg" />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <title>My Planner</title>
+    <title>My Planner | Leave and Holiday Planner</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>
+      <main>
+        <h1>My Planner</h1>
+        <p>Plan your leave and holidays, track balances, and find longer breaks. Your plan stays in your browser.</p>
+        <p>JavaScript is required to use My Planner.</p>
+        <p><a href="./guide/">Read the user guide</a></p>
+      </main>
+    </noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

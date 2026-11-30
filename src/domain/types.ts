@@ -49,6 +49,19 @@ export interface Holiday {
   /** Festival options are non-working days only after the user selects them. */
   optional?: boolean;
   selected?: boolean;
+  edited?: boolean;
+  recurrenceId?: string;
+  recurrenceYear?: number;
+}
+
+export interface HolidayCopyRule {
+  id: string;
+  name: string;
+  regionCode: string;
+  monthDay: string;
+  optional: boolean;
+  startYear: number;
+  excludedYears: number[];
 }
 
 export interface BalanceConfig {
@@ -61,12 +74,22 @@ export interface BalanceConfig {
   entitlementOverride?: boolean;
 }
 
+/** A weekday outside the working week that is only off in some weeks of each month. */
+export interface WeekOffRule {
+  /** 0 = Sunday … 6 = Saturday. */
+  weekday: number;
+  /** Occurrences of that weekday in a month that are off: 1 = first … 5 = fifth. */
+  weeks: number[];
+}
+
 export interface Settings {
   id: 'settings';
   displayName?: string;
   regionCode: string;
   /** Working weekdays, 0 = Sunday … 6 = Saturday. */
   workingWeek: number[];
+  /** Days outside `workingWeek` without a rule are off every week. */
+  weekOffRules?: WeekOffRule[];
   firstDayOfWeek: number;
   dateFormat: 'iso' | 'dmy' | 'mdy' | 'long';
   /** 1 = January. A fiscal year starting in April is `4`. */
@@ -75,6 +98,7 @@ export interface Settings {
   theme: 'light' | 'dark' | 'system';
   leaveLabelColors?: Record<string, string>;
   deletedDefaultTypeIds?: string[];
+  holidayCopyRules?: HolidayCopyRule[];
   maxLeaveDaysPerSuggestion: number;
   balanceCarryStartYear?: number;
   onboarded: boolean;
@@ -94,6 +118,8 @@ export interface SharedPlan {
   year: number;
   /** When false the payload only carries availability, never the type or note. */
   detailed: boolean;
+  workingWeek?: number[];
+  weekOffRules?: WeekOffRule[];
   types: Pick<DayType, 'id' | 'name' | 'color'>[];
   entries: Pick<Entry, 'typeId' | 'start' | 'end' | 'status' | 'note'>[];
 }

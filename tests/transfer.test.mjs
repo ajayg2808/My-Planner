@@ -13,6 +13,7 @@ let backup;
 let buildExportFilename;
 let getWebsiteUrl;
 let buildICS;
+let share;
 
 before(async () => {
   server = await createServer({
@@ -25,6 +26,7 @@ before(async () => {
   csv = await server.ssrLoadModule('/src/data/csv.ts');
   ({ buildExportFilename, getWebsiteUrl } = await server.ssrLoadModule('/src/data/files.ts'));
   ({ buildICS } = await server.ssrLoadModule('/src/data/ics.ts'));
+  share = await server.ssrLoadModule('/src/data/share.ts');
   backup = {
     app: 'my-planner', version: 1, exportedAt: '2026-11-27T00:00:00.000Z',
     settings: {
@@ -47,6 +49,18 @@ before(async () => {
 });
 
 after(async () => { await server?.close(); });
+
+test('share links retain the selected working week', () => {
+  const workingWeek = [1, 2, 3, 4, 5, 6];
+  const plan = share.buildSharedPlan({ name: 'Example', year: 2026, detailed: false, entries: backup.entries, types: backup.dayTypes, workingWeek });
+  workingWeek.pop();
+  assert.deepEqual(share.decodeSharedPlan(share.encodeSharedPlan(plan)).workingWeek, [1, 2, 3, 4, 5, 6]);
+  assert.equal('weekOffRules' in plan, false);
+  const weekOffRules = [{ weekday: 6, weeks: [2, 4] }];
+  const partial = share.buildSharedPlan({ name: 'Example', year: 2026, detailed: false, entries: [], types: [], workingWeek: [1, 2, 3, 4, 5], weekOffRules });
+  weekOffRules[0].weeks.push(5);
+  assert.deepEqual(share.decodeSharedPlan(share.encodeSharedPlan(partial)).weekOffRules, [{ weekday: 6, weeks: [2, 4] }]);
+});
 
 test('export filenames include the data type and padded local date for every format', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 2, 0, 5) });
@@ -78,6 +92,16 @@ test('website URLs follow the current host and deployment path without leaking q
 });
 
 for (const format of ['yaml', 'json', 'csv', 'xml']) {
+  test(`${format}: backup preserves holiday repeat rules and occurrence metadata`, async () => {
+    const recurring = {
+      ...backup,
+      settings: { ...backup.settings, holidayCopyRules: [{ id: 'source', name: 'Festival', regionCode: 'DE', monthDay: '12-25', optional: true, startYear: 2027, excludedYears: [2028] }] },
+      holidays: [{ ...backup.holidays[0], recurrenceId: 'source', recurrenceYear: 2027 }],
+    };
+    const text = await transfer.encodeTransfer('backup', format, recurring);
+    assert.deepEqual(await transfer.decodeTransfer('backup', format, text), recurring);
+  });
+
   test(`${format}: backup preserves automatic balance projection settings`, async () => {
     const projected = {
       ...backup,
@@ -94,6 +118,18 @@ for (const format of ['yaml', 'json', 'csv', 'xml']) {
       dayTypes: backup.dayTypes.map((type, index) => ({
         ...type, bridgeRule: ['strict', 'flexible', 'ignore'][index % 3],
       })),
+    };
+    const text = await transfer.encodeTransfer('backup', format, configured);
+    assert.deepEqual(await transfer.decodeTransfer('backup', format, text), configured);
+  });
+
+  test(`${format}: backup preserves partial week-off rules`, async () => {
+    const configured = {
+      ...backup,
+      settings: {
+        ...backup.settings,
+        weekOffRules: [{ weekday: 0, weeks: [5] }, { weekday: 6, weeks: [2, 4] }],
+      },
     };
     const text = await transfer.encodeTransfer('backup', format, configured);
     assert.deepEqual(await transfer.decodeTransfer('backup', format, text), configured);

@@ -1,5 +1,6 @@
-import { addDays, addMonths, makeISO, weekday } from './date';
+import { addDays, addMonths, makeISO } from './date';
 import type { Holiday, ISODate, PlanYearRange, Settings } from './types';
+import { createWeekOffCheck } from './workingWeek';
 
 export interface PlannerCalendar {
   workingWeek: Set<number>;
@@ -29,7 +30,7 @@ export function buildCalendar(settings: Settings, holidays: Holiday[]): PlannerC
     }
   }
 
-  const isWeekend = (iso: ISODate) => !workingWeek.has(weekday(iso));
+  const isWeekend = createWeekOffCheck(workingWeek, settings.weekOffRules);
   const isHoliday = (iso: ISODate) => {
     const holiday = map.get(iso);
     return Boolean(holiday && (!holiday.optional || holiday.selected));

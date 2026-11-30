@@ -15,6 +15,7 @@ import type { Settings } from '../domain/types';
 import { usePlanner } from '../state/PlannerProvider';
 import { useToast } from '../state/toast';
 import { Modal } from './Modal';
+import { WorkingWeekFields } from './WorkingWeekFields';
 
 export function SettingsDialog({ onClose, onReset, onEditCategories, onEditHolidays, initialSection }: {
   onClose: () => void;
@@ -37,17 +38,10 @@ export function SettingsDialog({ onClose, onReset, onEditCategories, onEditHolid
 
   const patch = (values: Partial<Settings>) => void updateSettings(values);
 
-  const toggleWorkingDay = (day: number) => {
-    const current = new Set(settings.workingWeek);
-    if (current.has(day)) current.delete(day);
-    else current.add(day);
-    patch({ workingWeek: [...current].sort((a, b) => a - b) });
-  };
-
   const onRegionChange = async (code: string) => {
     await changeRegion(code, year);
     const profile = getProfile(code);
-    await updateSettings({ workingWeek: profile.workingWeek });
+    await updateSettings({ workingWeek: profile.workingWeek, weekOffRules: [] });
     notify(`Loaded public holidays for ${profile.name}.`, 'success');
   };
 
@@ -185,22 +179,7 @@ export function SettingsDialog({ onClose, onReset, onEditCategories, onEditHolid
         </label>
       </div>
 
-      <fieldset className="fieldset">
-        <legend>Working week</legend>
-        <div className="chip-row">
-          {WEEKDAY_NAMES.map((name, index) => (
-            <label key={name} className={`chip${settings.workingWeek.includes(index) ? ' is-on' : ''}`}>
-              <input
-                type="checkbox"
-                checked={settings.workingWeek.includes(index)}
-                onChange={() => toggleWorkingDay(index)}
-              />
-              {name.slice(0, 3)}
-            </label>
-          ))}
-        </div>
-        <p className="hint">Days outside the working week never consume balance.</p>
-      </fieldset>
+      <WorkingWeekFields workingWeek={settings.workingWeek} weekOffRules={settings.weekOffRules} onChange={patch} />
 
       <fieldset className="fieldset">
         <legend>Balance rules</legend>

@@ -236,7 +236,7 @@ export function TransferDialog({ onClose, gridRef }: TransferDialogProps) {
   const createShareLink = () => withBusy('share', async () => {
     setShareUrl(buildShareUrl(buildSharedPlan({
       name: shareName.trim() || 'Shared plan', year: range.year,
-      detailed: shareDetailed, entries: yearEntries, types,
+      detailed: shareDetailed, entries: yearEntries, types, workingWeek: settings.workingWeek, weekOffRules: settings.weekOffRules,
     })));
     return 'Link ready. Anyone with this link can view this snapshot of your plan.';
   });

@@ -212,6 +212,7 @@ export function YearGrid({
               const isCompanyHoliday = Boolean(holiday && !isFestival && holiday.source === 'custom');
               const festivalSelected = isFestival && calendar.isHoliday(iso);
               const festivalTypeColor = typeById.get('festival-holiday')?.color ?? '#f6dd7e';
+              const showEntry = !isWeekend && (calendar.isWorkingDay(iso) || festivalSelected) && infos.length > 0;
               const selected = selection ? iso >= selection.start && iso <= selection.end : false;
               const isBridge = showBridges && bridgeDays.has(iso) && infos.length === 0;
               const highlighted = highlightDates?.has(iso) ?? false;
@@ -225,9 +226,9 @@ export function YearGrid({
                 isCompanyHoliday && 'is-company-holiday',
                 isFestival && 'is-festival',
                 festivalSelected && 'is-festival-selected',
-                infos.length > 0 && 'is-entry',
-                tentative && 'is-tentative',
-                half && 'is-half',
+                showEntry && 'is-entry',
+                showEntry && tentative && 'is-tentative',
+                showEntry && half && 'is-half',
                 selected && 'is-selected',
                 isBridge && 'is-bridge',
                 highlighted && 'is-highlighted',
@@ -236,16 +237,16 @@ export function YearGrid({
                 .filter(Boolean)
                 .join(' ');
 
-              const background = festivalSelected
+              const background = festivalSelected && !isWeekend
                 ? festivalTypeColor
-                : primaryType
+                : showEntry && primaryType
                   ? secondaryType
                     ? `linear-gradient(135deg, ${primaryType.color} 50%, ${secondaryType.color} 50%)`
                     : primaryType.color
                   : undefined;
-              const textStyle = festivalSelected
+              const textStyle = festivalSelected && !isWeekend
                 ? entryTextStyle(festivalTypeColor)
-                : primaryType
+                : showEntry && primaryType
                   ? entryTextStyle(primaryType.color)
                   : undefined;
 
@@ -295,7 +296,7 @@ export function YearGrid({
                       ◆
                     </span>
                   )}
-                  {infos.length > 0 && (
+                  {showEntry && (
                     <span className="year-grid__marker year-grid__marker--entry" aria-hidden="true">
                       {half ? '◧' : tentative ? '◌' : '●'}
                     </span>

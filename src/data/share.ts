@@ -1,4 +1,4 @@
-import type { DayType, Entry, SharedPlan } from '../domain/types';
+import type { DayType, Entry, SharedPlan, WeekOffRule } from '../domain/types';
 import { getWebsiteUrl } from './files';
 
 function toBase64Url(input: string): string {
@@ -24,8 +24,10 @@ export function buildSharedPlan(input: {
   detailed: boolean;
   entries: Entry[];
   types: DayType[];
+  workingWeek?: number[];
+  weekOffRules?: WeekOffRule[];
 }): SharedPlan {
-  const { name, year, detailed, entries, types } = input;
+  const { name, year, detailed, entries, types, workingWeek, weekOffRules } = input;
   const awayTypeIds = new Set(types.filter((type) => type.away).map((type) => type.id));
   const visible = entries.filter((entry) => awayTypeIds.has(entry.typeId));
 
@@ -34,6 +36,10 @@ export function buildSharedPlan(input: {
     name,
     year,
     detailed,
+    ...(workingWeek ? { workingWeek: [...workingWeek] } : {}),
+    ...(workingWeek && weekOffRules?.length
+      ? { weekOffRules: weekOffRules.map((rule) => ({ weekday: rule.weekday, weeks: [...rule.weeks] })) }
+      : {}),
     types: detailed
       ? types.map((type) => ({ id: type.id, name: type.name, color: type.color }))
       : [{ id: 'away', name: 'Away', color: '#64748b' }],

@@ -164,6 +164,16 @@ test('bridge markers include later opportunities when the full year is requested
   }
 });
 
+test('partial week-offs make only the selected weeks of the month non-working', () => {
+  const calendar = buildCalendar({
+    workingWeek: [1, 2, 3, 4, 5],
+    weekOffRules: [{ weekday: 6, weeks: [2, 4] }, { weekday: 1, weeks: [1] }],
+  }, []);
+  // August 2026 has five Saturdays: 1, 8, 15, 22 and 29.
+  for (const day of ['2026-08-08', '2026-08-22', '2026-08-02']) assert.equal(calendar.isWorkingDay(day), false, day);
+  for (const day of ['2026-08-01', '2026-08-15', '2026-08-29', '2026-08-03']) assert.equal(calendar.isWorkingDay(day), true, day);
+});
+
 test('requires a holiday or festival and at least four days off', () => {
   const calendar = buildCalendar({ workingWeek: [1, 2, 3, 4, 5] }, []);
   const items = findOpportunities({

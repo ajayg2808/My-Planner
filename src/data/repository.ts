@@ -1,4 +1,4 @@
-import { addDays, todayISO } from '../domain/date';
+import { addDays, isValidISO, todayISO } from '../domain/date';
 import { planYearOf } from '../domain/calendar';
 import { MAX_DISPLAY_NAME_LENGTH } from '../domain/displayName';
 import { createId, normaliseEntry, splitEntry } from '../domain/entries';
@@ -8,14 +8,16 @@ import type {
   Entry,
   EntryStatus,
   Holiday,
+  HolidayCopyRule,
   ISODate,
   Settings,
   SharedPlan,
   TeamMember,
+  WeekOffRule,
 } from '../domain/types';
 import { assignLeaveLabelColors, exceedsLeaveLabelLimit, updateLeaveLabels } from '../domain/leaveLabels';
 import { DEFAULT_ENTITLEMENTS, DEFAULT_SETTINGS, DEFAULT_TYPES, db, ensureBaseData } from './db';
-import { holidaysForYear } from './holidayProfiles';
+import { holidaysForYear, withRecurringHolidayDefaults, withRegionHolidayDefaults } from './holidayProfiles';
 import { validateBackup } from './backupValidation';
 
 const regionHolidayId = (code: string, date: ISODate) => `region:${code}:${date}`;
@@ -50,20 +52,24 @@ export async function ensureRegionHolidays(regionCode: string, years: number[]):
   if (regionCode === 'NONE') return;
   const yearSet = new Set(years);
   const existing = (await db.holidays.where('source').equals('region').toArray()).filter(
-    (holiday) => holiday.regionCode === regionCode && yearSet.has(Number(holiday.date.slice(0, 4))),
+    (holiday) => holiday.regionCode === regionCode && yearSet.has(Number(
+      holiday.id.startsWith(`region:${regionCode}:`) ? holiday.id.slice(`region:${regionCode}:`.length, `region:${regionCode}:`.length + 4) : holiday.date.slice(0, 4),
+    )),
   );
   const existingById = new Map(existing.map((holiday) => [holiday.id, holiday]));
   const rows: Holiday[] = [];
   for (const year of years) {
     for (const holiday of holidaysForYear(regionCode, year)) {
       const id = regionHolidayId(regionCode, holiday.date);
+      const previous = existingById.get(id);
       rows.push({
         id,
-        date: holiday.date,
-        name: holiday.name,
+        date: previous?.edited ? previous.date : holiday.date,
+        name: previous?.edited ? previous.name : holiday.name,
         source: 'region',
         regionCode,
-        hidden: existingById.get(id)?.hidden ?? false,
+        hidden: previous?.hidden ?? false,
+        ...(previous?.edited ? { edited: true, optional: previous.optional, selected: previous.selected } : {}),
       });
     }
   }
@@ -81,7 +87,22 @@ export async function ensureYearData(year: number): Promise<void> {
   }
   const years = calendarYears(year, settings.planYearStartMonth);
   await ensureRegionHolidays(settings.regionCode, years);
+  await ensureRecurringHolidays(settings.regionCode, years);
   await ensureBalanceDefaults(year);
+}
+
+async function ensureRecurringHolidays(regionCode: string, years: number[]): Promise<void> {
+  await db.transaction('rw', [db.holidays, db.settings], async () => {
+    const settings = await db.settings.get('settings');
+    const rules = settings?.holidayCopyRules ?? [];
+    if (!rules.length) return;
+    const existing = await db.holidays.toArray();
+    const defaults = withRegionHolidayDefaults(regionCode, Math.min(...years), Math.max(...years), existing);
+    const generated = withRecurringHolidayDefaults(regionCode, Math.min(...years), Math.max(...years), defaults, rules);
+    const existingIds = new Set(defaults.map((holiday) => holiday.id));
+    const fresh = generated.filter((holiday) => !existingIds.has(holiday.id));
+    if (fresh.length) await db.holidays.bulkPut(fresh);
+  });
 }
 
 export async function ensureBalanceDefaults(year: number): Promise<void> {
@@ -337,6 +358,96 @@ export async function addCustomHoliday(
   });
 }
 
+export async function copyHolidays(ids: string[], mode: 'next' | 'future'): Promise<{ copied: number; skipped: number }> {
+  return db.transaction('rw', [db.holidays, db.settings], async () => {
+    const settings = await db.settings.get('settings');
+    if (!settings) throw new Error('Planner settings are not available.');
+    const existing = await db.holidays.toArray();
+    const selected = existing.filter((holiday) => ids.includes(holiday.id) && !holiday.hidden);
+    const rules = [...(settings.holidayCopyRules ?? [])];
+    const fresh: Holiday[] = [];
+    const linked: Holiday[] = [];
+    let skipped = ids.length - selected.length;
+    let copied = 0;
+    for (const holiday of selected) {
+      const year = Number(holiday.date.slice(0, 4)) + 1;
+      const date = `${String(year).padStart(4, '0')}${holiday.date.slice(4)}`;
+      if (year > 9999 || !holiday.name.trim()) { skipped++; continue; }
+      if (mode === 'future') {
+        const id = holiday.recurrenceId ?? holiday.id;
+        if (rules.some((rule) => rule.id === id || (rule.regionCode === holiday.regionCode && rule.name === holiday.name && rule.monthDay === holiday.date.slice(5) && rule.startYear <= year))) { skipped++; continue; }
+        const rule: HolidayCopyRule = { id, name: holiday.name, regionCode: holiday.regionCode, monthDay: holiday.date.slice(5), optional: Boolean(holiday.optional), startYear: year, excludedYears: [] };
+        rules.push(rule);
+        for (const candidate of existing) {
+          const candidateYear = Number(candidate.date.slice(0, 4));
+          if (candidate.source === 'custom' && !candidate.recurrenceId && candidate.regionCode === rule.regionCode && candidate.name === rule.name && candidate.date.slice(5) === rule.monthDay && candidateYear >= rule.startYear) {
+            linked.push({ ...candidate, recurrenceId: rule.id, recurrenceYear: candidateYear });
+          }
+        }
+        copied++;
+      } else {
+        if (!isValidISO(date)) { skipped++; continue; }
+        const defaults = withRegionHolidayDefaults(holiday.regionCode, year, year, [...existing, ...fresh]);
+        const known = withRecurringHolidayDefaults(holiday.regionCode, year, year, defaults, rules);
+        if (known.some((item) => item.regionCode === holiday.regionCode && item.date === date && item.name === holiday.name)) { skipped++; continue; }
+        fresh.push({ id: createId(), date, name: holiday.name, source: 'custom', regionCode: holiday.regionCode, hidden: false, optional: Boolean(holiday.optional), selected: false });
+        copied++;
+      }
+    }
+    if (fresh.length || linked.length) await db.holidays.bulkPut([...fresh, ...linked]);
+    if (mode === 'future' && copied) await db.settings.put({ ...settings, holidayCopyRules: rules });
+    return { copied, skipped };
+  });
+}
+
+export async function stopHolidayCopy(id: string): Promise<void> {
+  await db.transaction('rw', db.settings, async () => {
+    const settings = await db.settings.get('settings');
+    if (!settings) return;
+    await db.settings.put({ ...settings, holidayCopyRules: (settings.holidayCopyRules ?? []).filter((rule) => rule.id !== id) });
+  });
+}
+
+export async function updateHoliday(id: string, values: { date: ISODate; name: string; optional: boolean }): Promise<boolean> {
+  const name = values.name.trim();
+  if (!name || !isValidISO(values.date)) return false;
+  return db.transaction('rw', [db.holidays, db.entries, db.dayTypes], async () => {
+    const holiday = await db.holidays.get(id);
+    if (!holiday) return false;
+    const selected = Boolean(values.optional && holiday.optional && holiday.selected && !holiday.hidden);
+    const updated: Holiday = { ...holiday, date: values.date, name, optional: values.optional, selected, ...(holiday.source === 'region' ? { edited: true } : {}) };
+    const festivalType = holiday.optional && holiday.selected
+      ? await db.dayTypes.filter((type) => type.festivalOnly === true).first()
+      : undefined;
+    const linked = festivalType
+      ? await db.entries.where('typeId').equals(festivalType.id).filter((entry) =>
+        entry.festivalHolidayId === holiday.id ||
+        (!entry.festivalHolidayId && entry.start === holiday.date && entry.end === holiday.date),
+      ).first()
+      : undefined;
+    await db.holidays.put(updated);
+    const targetEntry = selected && festivalType && (!linked || holiday.date !== updated.date)
+      ? await db.entries.where('typeId').equals(festivalType.id).filter((entry) =>
+        entry.start === updated.date && entry.end === updated.date && entry.id !== linked?.id,
+      ).first()
+      : undefined;
+    if (linked) {
+      if (selected && !targetEntry) {
+        await db.entries.put({ ...linked, festivalHolidayId: holiday.id, start: updated.date, end: updated.date, note: updated.name, updatedAt: Date.now() });
+      } else {
+        await db.entries.delete(linked.id);
+      }
+    } else if (selected && !targetEntry) {
+      await syncFestivalEntry(updated, true);
+    }
+    if (holiday.optional && holiday.selected && (holiday.date !== updated.date || !selected)) {
+      const previousSelection = await optionalFestivalForDate(holiday.date, holiday.regionCode, true);
+      if (previousSelection) await syncFestivalEntry(previousSelection, true);
+    }
+    return true;
+  });
+}
+
 export async function setHolidaySelected(id: string, selected: boolean): Promise<void> {
   await db.transaction('rw', [db.holidays, db.entries, db.dayTypes], async () => {
     const holiday = await db.holidays.get(id);
@@ -379,7 +490,7 @@ export async function renameHoliday(id: string, name: string): Promise<void> {
 }
 
 export async function deleteHoliday(id: string): Promise<void> {
-  await db.transaction('rw', [db.holidays, db.entries, db.dayTypes], async () => {
+  await db.transaction('rw', [db.holidays, db.entries, db.dayTypes, db.settings], async () => {
     const holiday = await db.holidays.get(id);
     if (!holiday) return;
     const anotherSelected = holiday.optional
@@ -396,6 +507,16 @@ export async function deleteHoliday(id: string): Promise<void> {
           )
           .first()
       : undefined;
+    if (holiday.recurrenceId && holiday.recurrenceYear !== undefined) {
+      const settings = await db.settings.get('settings');
+      if (settings?.holidayCopyRules) {
+        const recurrenceYear = holiday.recurrenceYear;
+        const rules = settings.holidayCopyRules.map((rule) => rule.id === holiday.recurrenceId
+          ? { ...rule, excludedYears: [...new Set([...rule.excludedYears, recurrenceYear])] }
+          : rule);
+        await db.settings.put({ ...settings, holidayCopyRules: rules });
+      }
+    }
     await db.holidays.delete(id);
     if (holiday.optional && holiday.selected) {
       await syncFestivalEntry(anotherSelected ?? holiday, Boolean(anotherSelected));
@@ -576,6 +697,7 @@ export async function completeOnboarding(options: {
   displayName: string;
   regionCode: string;
   workingWeek: number[];
+  weekOffRules?: WeekOffRule[];
   planYearStartMonth: number;
   year: number;
 }): Promise<void> {
@@ -583,6 +705,7 @@ export async function completeOnboarding(options: {
     displayName: options.displayName.trim(),
     regionCode: options.regionCode,
     workingWeek: options.workingWeek,
+    weekOffRules: options.weekOffRules ?? [],
     planYearStartMonth: options.planYearStartMonth,
     onboarded: true,
   });

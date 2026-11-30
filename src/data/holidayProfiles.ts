@@ -1,5 +1,5 @@
-import { makeISO } from '../domain/date';
-import type { Holiday, ISODate } from '../domain/types';
+import { isValidISO, makeISO } from '../domain/date';
+import type { Holiday, HolidayCopyRule, ISODate } from '../domain/types';
 
 export type HolidayRule =
   | { kind: 'fixed'; month: number; day: number; name: string }
@@ -208,6 +208,29 @@ export function withRegionHolidayDefaults(regionCode: string, startYear: number,
         result.push({ ...holiday, id, source: 'region', regionCode, hidden: false });
         known.add(id);
       }
+    }
+  }
+  return result;
+}
+
+export function withRecurringHolidayDefaults(regionCode: string, startYear: number, endYear: number, holidays: Holiday[], rules: HolidayCopyRule[]): Holiday[] {
+  const result = [...holidays];
+  const knownIds = new Set(holidays.map((holiday) => holiday.id));
+  const knownOccurrences = new Set(holidays.filter((holiday) => holiday.recurrenceId && holiday.recurrenceYear !== undefined)
+    .map((holiday) => JSON.stringify([holiday.recurrenceId, holiday.recurrenceYear])));
+  const knownDates = new Set(holidays.map((holiday) => JSON.stringify([holiday.regionCode, holiday.date, holiday.name])));
+  for (const rule of rules) {
+    if (rule.regionCode && rule.regionCode !== regionCode) continue;
+    for (let year = Math.max(startYear, rule.startYear); year <= endYear; year++) {
+      const date = `${String(year).padStart(4, '0')}-${rule.monthDay}`;
+      const id = `recurring:${encodeURIComponent(rule.id)}:${year}`;
+      const key = JSON.stringify([rule.regionCode, date, rule.name]);
+      const occurrence = JSON.stringify([rule.id, year]);
+      if (!isValidISO(date) || rule.excludedYears.includes(year) || knownIds.has(id) || knownOccurrences.has(occurrence) || knownDates.has(key)) continue;
+      result.push({ id, date, name: rule.name, source: 'custom', regionCode: rule.regionCode, hidden: false, optional: rule.optional, selected: false, recurrenceId: rule.id, recurrenceYear: year });
+      knownIds.add(id);
+      knownOccurrences.add(occurrence);
+      knownDates.add(key);
     }
   }
   return result;

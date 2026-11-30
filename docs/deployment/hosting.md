@@ -12,13 +12,21 @@ npm run build
 npm run preview
 ```
 
-Publish the contents of `dist/` with a static host. Vite uses a relative base path so the application can be hosted at a site root or under a subdirectory. Direct links to the in-app `/guide` route require the host to serve `index.html` as a fallback; GitHub Pages does not provide a general single-page-app fallback. Navigation to the guide from the app still works.
+Publish the contents of `dist/` with a static host. Vite uses a relative base path so the application can be hosted at a site root or under a subdirectory. The build generates a standalone `/guide/` page from the same Markdown as the in-app guide, so direct links work on GitHub Pages without a single-page-app fallback.
 
 The production service worker caches previously loaded same-origin resources. Deployments should update the service worker cache version when assets change; the included GitHub Pages workflow does this using the commit SHA. Browser data is tied to the origin, so export a backup before moving an existing installation to another origin.
 
 ## GitHub Pages
 
 In a standalone repository, enable **Settings > Pages > Source: GitHub Actions**. The included [deployment workflow](../../.github/workflows/deploy.yml) builds and deploys pushes to the `deploy` branch and can also be started manually. It builds the complete application, including the Markdown user guide.
+
+## Search indexing
+
+The Pages workflow uses the deployed site URL to generate the canonical link, application structured data, and `sitemap.xml`. For another static host, set `VITE_SITE_URL` to the public site URL when running `npm run build`, for example `VITE_SITE_URL=https://example.com/planner/ npm run build` in a POSIX shell. Without it, the build omits site-specific metadata and the sitemap rather than pointing to the wrong host.
+
+Verify the site in [Google Search Console](https://search.google.com/search-console/) and submit the deployed sitemap URL, such as `https://example.com/planner/sitemap.xml`. Search engines read `robots.txt` only from the domain root, so a GitHub Pages project site cannot set it for the whole `github.io` host. The site does not require a robots file to be crawlable. The sitemap includes the planner and the directly accessible guide.
+
+Indexing and search rankings are not guaranteed. Check Search Console for indexing issues and maintain useful, accurate content over time.
 
 The repository's **Settings > Environments > github-pages > Deployment branches and tags** must allow `deploy`. If using selected branches and tags, add a branch rule for `deploy` and retain any other required rules. If the environment allows only protected branches, protect `deploy` or update the environment policy. After changing the policy, rerun the failed deployment job. Environment rules are repository settings and cannot be changed by this workflow.
 

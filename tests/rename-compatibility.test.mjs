@@ -47,6 +47,84 @@ test('display names are limited without splitting Unicode characters', () => {
   assert.equal(truncateDisplayName('abcdefghij😀extra'), 'abcdefghij😀');
 });
 
+test('editing a selected festival updates its linked entry and preserves its identity', async (t) => {
+  const { db } = database;
+  const holiday = { id: 'festival', date: '2026-12-01', name: 'Old', source: 'custom', regionCode: 'IN', hidden: false, optional: true, selected: true };
+  const linked = { id: 'entry', festivalHolidayId: holiday.id, start: holiday.date, end: holiday.date, note: holiday.name, status: 'tentative' };
+  t.mock.method(db, 'transaction', async (...args) => args.at(-1)());
+  t.mock.method(db.holidays, 'get', async () => holiday);
+  const putHoliday = t.mock.method(db.holidays, 'put', async () => {});
+  t.mock.method(db.holidays, 'where', () => ({ equals: () => ({ filter: () => ({ first: async () => undefined }) }) }));
+  t.mock.method(db.dayTypes, 'filter', () => ({ first: async () => ({ id: 'festival-type' }) }));
+  t.mock.method(db.entries, 'where', () => ({ equals: () => ({ filter: (predicate) => ({ first: async () => predicate(linked) ? linked : undefined }) }) }));
+  const putEntry = t.mock.method(db.entries, 'put', async () => {});
+  assert.equal(await repository.updateHoliday(holiday.id, { date: '2026-12-03', name: ' New ', optional: true }), true);
+  assert.deepEqual(putHoliday.mock.calls[0].arguments[0], { ...holiday, date: '2026-12-03', name: 'New' });
+  assert.deepEqual(putEntry.mock.calls[0].arguments[0], { ...linked, start: '2026-12-03', end: '2026-12-03', note: 'New', updatedAt: putEntry.mock.calls[0].arguments[0].updatedAt });
+  assert.equal(await repository.updateHoliday(holiday.id, { date: '2026-02-30', name: 'Invalid', optional: true }), false);
+});
+
+test('converting a selected festival to a company holiday removes its legacy entry', async (t) => {
+  const { db } = database;
+  const holiday = { id: 'festival', date: '2026-12-01', name: 'Festival', source: 'region', regionCode: 'IN', hidden: false, optional: true, selected: true };
+  const linked = { id: 'legacy-entry', start: holiday.date, end: holiday.date };
+  t.mock.method(db, 'transaction', async (...args) => args.at(-1)());
+  t.mock.method(db.holidays, 'get', async () => holiday);
+  t.mock.method(db.holidays, 'where', () => ({ equals: () => ({ filter: () => ({ first: async () => undefined }) }) }));
+  const putHoliday = t.mock.method(db.holidays, 'put', async () => {});
+  t.mock.method(db.dayTypes, 'filter', () => ({ first: async () => ({ id: 'festival-type' }) }));
+  t.mock.method(db.entries, 'where', () => ({ equals: () => ({ filter: (predicate) => ({ first: async () => predicate(linked) ? linked : undefined }) }) }));
+  const deleteEntry = t.mock.method(db.entries, 'delete', async () => {});
+  assert.equal(await repository.updateHoliday(holiday.id, { date: holiday.date, name: 'Company day', optional: false }), true);
+  assert.deepEqual(putHoliday.mock.calls[0].arguments[0], { ...holiday, name: 'Company day', optional: false, selected: false, edited: true });
+  assert.deepEqual(deleteEntry.mock.calls[0].arguments, [linked.id]);
+});
+
+test('copies multiple holidays once and stores future repetition without booking festivals', async (t) => {
+  const { db, DEFAULT_SETTINGS } = database;
+  let settings = { ...DEFAULT_SETTINGS, regionCode: 'DE' };
+  const holidays = [
+    { id: 'festival', date: '2026-03-20', name: 'Spring festival', source: 'custom', regionCode: 'DE', hidden: false, optional: true, selected: true },
+    { id: 'company', date: '2026-07-14', name: 'Company day', source: 'custom', regionCode: 'DE', hidden: false, optional: false },
+  ];
+  t.mock.method(db, 'transaction', async (...args) => args.at(-1)());
+  t.mock.method(db.settings, 'get', async () => settings);
+  t.mock.method(db.settings, 'put', async (value) => { settings = value; });
+  t.mock.method(db.holidays, 'toArray', async () => [...holidays]);
+  t.mock.method(db.holidays, 'bulkPut', async (rows) => {
+    for (const row of rows) {
+      const index = holidays.findIndex((holiday) => holiday.id === row.id);
+      if (index < 0) holidays.push(row);
+      else holidays[index] = row;
+    }
+  });
+  assert.deepEqual(await repository.copyHolidays(['festival', 'company'], 'next'), { copied: 2, skipped: 0 });
+  assert.equal(holidays.find((holiday) => holiday.date === '2027-03-20').selected, false);
+  assert.equal(holidays.find((holiday) => holiday.date === '2027-07-14').optional, false);
+  assert.deepEqual(await repository.copyHolidays(['festival', 'company'], 'next'), { copied: 0, skipped: 2 });
+  assert.deepEqual(await repository.copyHolidays(['festival', 'company'], 'future'), { copied: 2, skipped: 0 });
+  assert.equal(settings.holidayCopyRules.length, 2);
+  assert.equal(holidays.find((holiday) => holiday.date === '2027-03-20').recurrenceId, 'festival');
+  assert.equal(holidays.find((holiday) => holiday.date === '2027-07-14').recurrenceYear, 2027);
+  assert.deepEqual(await repository.copyHolidays(['festival'], 'future'), { copied: 0, skipped: 1 });
+  await repository.stopHolidayCopy('festival');
+  assert.deepEqual(settings.holidayCopyRules.map((rule) => rule.id), ['company']);
+});
+
+test('deleting a repeated occurrence excludes only its original year', async (t) => {
+  const { db, DEFAULT_SETTINGS } = database;
+  const holiday = { id: 'occurrence', date: '2028-03-22', name: 'Company day', source: 'custom', regionCode: 'DE', hidden: false, optional: false, recurrenceId: 'original', recurrenceYear: 2028 };
+  const rule = { id: 'original', name: 'Company day', regionCode: 'DE', monthDay: '03-20', optional: false, startYear: 2027, excludedYears: [] };
+  t.mock.method(db, 'transaction', async (...args) => args.at(-1)());
+  t.mock.method(db.holidays, 'get', async () => holiday);
+  t.mock.method(db.settings, 'get', async () => ({ ...DEFAULT_SETTINGS, holidayCopyRules: [rule] }));
+  const putSettings = t.mock.method(db.settings, 'put', async () => {});
+  const remove = t.mock.method(db.holidays, 'delete', async () => {});
+  await repository.deleteHoliday(holiday.id);
+  assert.deepEqual(putSettings.mock.calls[0].arguments[0].holidayCopyRules[0].excludedYears, [2028]);
+  assert.deepEqual(remove.mock.calls[0].arguments, ['occurrence']);
+});
+
 test('rejects new overlong display names without changing stored settings', async (t) => {
   const get = t.mock.method(database.db.settings, 'get', async () => database.DEFAULT_SETTINGS);
   const put = t.mock.method(database.db.settings, 'put', async () => {});
