@@ -517,7 +517,15 @@ export async function deleteHoliday(id: string): Promise<void> {
         await db.settings.put({ ...settings, holidayCopyRules: rules });
       }
     }
-    await db.holidays.delete(id);
+    if (holiday.source === 'region') {
+      await db.holidays.put({
+        ...holiday,
+        hidden: true,
+        ...(holiday.optional ? { selected: false } : {}),
+      });
+    } else {
+      await db.holidays.delete(id);
+    }
     if (holiday.optional && holiday.selected) {
       await syncFestivalEntry(anotherSelected ?? holiday, Boolean(anotherSelected));
     }

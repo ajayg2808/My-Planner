@@ -137,7 +137,7 @@ export function App() {
         onOpenGuide={() => {
           const { pathname, search, hash } = window.location;
           guideReturnPosition.current = { scrollY: window.scrollY, pathname, search, hash };
-          history.pushState(null, '', `${guidePathForPlanner(pathname)}/${search}`);
+          history.pushState(null, '', `${guidePathForPlanner(pathname)}${search}`);
           setGuideOpen(true);
         }}
         guideHref={`${guidePathForPlanner(window.location.pathname)}/`}
