@@ -26,6 +26,8 @@ const holiday = z.object({
   id, date, name: z.string(), source: z.enum(['region', 'custom']),
   regionCode: z.string(), hidden: z.boolean(),
   optional: z.boolean().optional(), selected: z.boolean().optional(),
+  edited: z.boolean().optional(),
+  recurrenceId: id.optional(), recurrenceYear: z.number().int().min(1).max(9999).optional(),
 }).passthrough();
 const balance = z.object({
   id, year: z.number().int(), typeId: id, entitlement: z.number(), carryOver: z.number(),
@@ -35,6 +37,10 @@ const settings = z.object({
   id: z.literal('settings'), regionCode: z.string(),
   displayName: z.string().max(80).optional(),
   workingWeek: z.array(z.number().int().min(0).max(6)),
+  weekOffRules: z.array(z.object({
+    weekday: z.number().int().min(0).max(6),
+    weeks: z.array(z.number().int().min(1).max(5)).min(1),
+  }).passthrough()).optional(),
   firstDayOfWeek: z.number().int().min(0).max(6),
   dateFormat: z.enum(['iso', 'dmy', 'mdy', 'long']),
   planYearStartMonth: z.number().int().min(1).max(12),
@@ -42,6 +48,10 @@ const settings = z.object({
   theme: z.enum(['light', 'dark', 'system']),
   leaveLabelColors: colors.optional(),
   deletedDefaultTypeIds: z.array(z.string()).optional(),
+  holidayCopyRules: z.array(z.object({
+    id, name: z.string().min(1), regionCode: z.string(), monthDay: z.string().refine((value) => isValidISO(`2000-${value}`), 'Expected a valid month and day'),
+    optional: z.boolean(), startYear: z.number().int().min(1).max(9999), excludedYears: z.array(z.number().int().min(1).max(9999)),
+  }).passthrough()).optional(),
   maxLeaveDaysPerSuggestion: z.number().min(0).default(4),
   balanceCarryStartYear: z.number().int().min(1).max(9998).optional(),
   onboarded: z.boolean(),

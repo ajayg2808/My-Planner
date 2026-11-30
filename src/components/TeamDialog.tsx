@@ -9,7 +9,7 @@ import { Modal } from './Modal';
 const MEMBER_COLORS = ['#ef4444', '#f97316', '#eab308', '#22c55e', '#06b6d4', '#6366f1', '#d946ef'];
 
 export function TeamDialog({ onClose }: { onClose: () => void }) {
-  const { team, yearEntries, types, range } = usePlanner();
+  const { team, yearEntries, types, range, settings } = usePlanner();
   const { notify } = useToast();
   const [value, setValue] = useState('');
 
@@ -43,6 +43,8 @@ export function TeamDialog({ onClose }: { onClose: () => void }) {
                 detailed: false,
                 entries: yearEntries,
                 types,
+                workingWeek: settings.workingWeek,
+                weekOffRules: settings.weekOffRules,
               });
               await navigator.clipboard.writeText(encodeSharedPlan(plan)).catch(() => undefined);
               notify('Your availability token was copied — send it to your team.', 'success');

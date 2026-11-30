@@ -16,7 +16,7 @@ export function TopBarBrand({ range, today, showRemaining = true }: { range: Pla
     <div className="topbar__brand">
       <img src={`${import.meta.env.BASE_URL}my-planner.svg`} alt="" width="40" height="40" />
       <div>
-        <h1>My Planner</h1>
+        {showRemaining ? <h1>My Planner</h1> : <span className="topbar__brand-name">My Planner</span>}
         {showRemaining && (
           <p className="topbar__tagline">
             {remainingDays} {remainingDays === 1 ? 'day' : 'days'}{isFuturePlanYear ? '' : ' remaining'}
@@ -35,7 +35,8 @@ interface TopBarProps {
   onOpenTransfer: () => void;
   onOpenSettings: () => void;
   onOpenGuide: () => void;
-  guideButtonRef: RefObject<HTMLButtonElement>;
+  guideHref: string;
+  guideButtonRef: RefObject<HTMLAnchorElement>;
   overflowButtonRef: RefObject<HTMLButtonElement>;
   onGoToToday: () => void;
   showBridges: boolean;
@@ -51,6 +52,7 @@ export function TopBar({
   onOpenTransfer,
   onOpenSettings,
   onOpenGuide,
+  guideHref,
   guideButtonRef,
   overflowButtonRef,
   onGoToToday,
@@ -127,6 +129,12 @@ export function TopBar({
     action();
   };
 
+  const openGuide = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    runMenuAction(onOpenGuide);
+  };
+
   return (
     <header className="topbar" ref={topbarRef}>
       <TopBarBrand range={range} today={today} />
@@ -183,9 +191,9 @@ export function TopBar({
         <button type="button" className="button topbar__desktop-action" onClick={onOpenSettings}>
           Settings
         </button>
-        <button type="button" className="button topbar__desktop-action" onClick={onOpenGuide} ref={guideButtonRef}>
+        <a href={guideHref} className="button topbar__desktop-action" onClick={openGuide} ref={guideButtonRef}>
           Guide
-        </button>
+        </a>
         <span className={`topbar__identity${identityFits ? ' topbar__identity--fits' : ''}`} ref={identityRef}>
           <span className={`status-dot${online ? '' : ' is-offline'}`} role="img" aria-label={online ? 'Online' : 'Offline'} title={online ? 'Online' : 'Offline'} />
           <span className="topbar__display-name" title={fullDisplayName}>{displayName}</span>
@@ -242,7 +250,7 @@ export function TopBar({
               <button type="button" className="button topbar__overflow-priority" onClick={() => runMenuAction(onOpenHolidays)}>Holidays</button>
               <button type="button" className="button" onClick={() => runMenuAction(onOpenTransfer)}>Import/ Export</button>
               <button type="button" className="button" onClick={() => runMenuAction(onOpenSettings)}>Settings</button>
-              <button type="button" className="button" onClick={() => runMenuAction(onOpenGuide)}>Guide</button>
+              <a href={guideHref} className="button" onClick={openGuide}>Guide</a>
             </div>
           )}
         </div>

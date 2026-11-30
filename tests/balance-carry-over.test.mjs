@@ -9,6 +9,7 @@ let computeProjectedBalances;
 let buildCalendar;
 let planYearRange;
 let withRegionHolidayDefaults;
+let withRecurringHolidayDefaults;
 let repository;
 let database;
 
@@ -19,7 +20,7 @@ before(async () => {
   });
   ({ computeProjectedBalances } = await server.ssrLoadModule('/src/domain/balance.ts'));
   ({ buildCalendar, planYearRange } = await server.ssrLoadModule('/src/domain/calendar.ts'));
-  ({ withRegionHolidayDefaults } = await server.ssrLoadModule('/src/data/holidayProfiles.ts'));
+  ({ withRegionHolidayDefaults, withRecurringHolidayDefaults } = await server.ssrLoadModule('/src/data/holidayProfiles.ts'));
   repository = await server.ssrLoadModule('/src/data/repository.ts');
   database = await server.ssrLoadModule('/src/data/db.ts');
 });
@@ -94,6 +95,38 @@ test('generates intermediate regional holidays while preserving hidden overrides
   const withHidden = withRegionHolidayDefaults('DE', 2027, 2027, [hidden]);
   assert.equal(withHidden.filter((holiday) => holiday.id === hidden.id).length, 1);
   assert.equal(project(2028, { entries: [entry(goodFriday.date)], holidays: withHidden }).carryOver, 61);
+});
+
+test('recurring holidays project into future years without duplicates or invalid leap days', () => {
+  const rule = { id: 'festival', name: 'Festival', regionCode: 'DE', monthDay: '02-29', optional: true, startYear: 2027, excludedYears: [2032] };
+  const generated = withRecurringHolidayDefaults('DE', 2026, 2036, [], [rule]);
+  assert.deepEqual(generated.map((holiday) => holiday.date), ['2028-02-29', '2036-02-29']);
+  assert.ok(generated.every((holiday) => !holiday.selected && holiday.optional));
+  const edited = { ...generated[0], date: '2028-03-01', name: 'Changed' };
+  assert.deepEqual(withRecurringHolidayDefaults('DE', 2028, 2028, [edited], [rule]), [edited]);
+  const linked = { ...edited, id: 'existing-copy' };
+  assert.deepEqual(withRecurringHolidayDefaults('DE', 2028, 2028, [linked], [rule]), [linked]);
+  assert.equal(withRecurringHolidayDefaults('US', 2028, 2028, [], [rule]).length, 0);
+  assert.equal(withRecurringHolidayDefaults('US', 2028, 2028, [], [{ ...rule, regionCode: '' }]).length, 1);
+  assert.equal(withRecurringHolidayDefaults('DE', 2028, 2028, [{ id: 'existing', date: '2028-02-29', name: 'Festival', regionCode: 'DE' }], [rule]).length, 1);
+});
+
+test('recurring company holidays are included in future balance projections', () => {
+  const rule = { id: 'company', name: 'Company day', regionCode: 'DE', monthDay: '12-01', optional: false, startYear: 2027, excludedYears: [] };
+  const holidays = withRecurringHolidayDefaults('DE', 2026, 2028, [], [rule]);
+  assert.equal(project(2028, { entries: [entry('2027-12-01')], holidays }).carryOver, 62);
+});
+
+test('refreshing a region preserves edited dates, names and types across calendar years', async (context) => {
+  const { db } = database;
+  const edited = { id: 'region:DE:2026-12-25', date: '2027-01-02', name: 'Moved holiday', source: 'region', regionCode: 'DE', hidden: false, optional: true, selected: true, edited: true };
+  context.mock.method(db.holidays, 'where', () => ({ equals: () => ({ toArray: async () => [edited] }) }));
+  const put = context.mock.method(db.holidays, 'bulkPut', async () => {});
+  const remove = context.mock.method(db.holidays, 'bulkDelete', async () => {});
+  await repository.ensureRegionHolidays('DE', [2026]);
+  assert.deepEqual(put.mock.calls[0].arguments[0].find((holiday) => holiday.id === edited.id), edited);
+  assert.equal(remove.mock.callCount(), 0);
+  assert.equal(withRegionHolidayDefaults('DE', 2026, 2026, [edited]).filter((holiday) => holiday.id === edited.id).length, 1);
 });
 
 test('saving an entitlement records an explicit override and keeps existing metadata', async (context) => {

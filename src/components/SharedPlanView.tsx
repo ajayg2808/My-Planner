@@ -4,10 +4,18 @@ import { entryTextStyle } from '../domain/color';
 import { MONTH_NAMES, WEEKDAY_SHORT, daysInMonth, eachDay, makeISO, planYearMonths, weekday } from '../domain/date';
 import { planYearRange } from '../domain/calendar';
 import type { ISODate, SharedPlan } from '../domain/types';
+import { createWeekOffCheck, parseWeekOffRules } from '../domain/workingWeek';
+import { Footer } from './Footer';
 
 export function SharedPlanView({ plan }: { plan: SharedPlan }) {
   const range = useMemo(() => planYearRange(plan.year, 1), [plan.year]);
   const months = useMemo(() => planYearMonths(range.start), [range.start]);
+  const workingWeek = Array.isArray(plan.workingWeek) && plan.workingWeek.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+    ? plan.workingWeek : undefined;
+  const isWeekOff = useMemo(
+    () => createWeekOffCheck(workingWeek ?? [1, 2, 3, 4, 5], workingWeek ? parseWeekOffRules(plan.weekOffRules) : []),
+    [workingWeek, plan.weekOffRules],
+  );
   const colorByType = useMemo(
     () => new Map(plan.types.map((type) => [type.id, type.color])),
     [plan.types],
@@ -76,15 +84,16 @@ export function SharedPlanView({ plan }: { plan: SharedPlan }) {
                 }
                 const iso = makeISO(year, monthNumber, dayNumber);
                 const info = dayInfo.get(iso);
-                const isWeekend = weekday(iso) === 0 || weekday(iso) === 6;
+                const isWeekend = isWeekOff(iso);
+                const showEntry = Boolean(info && (!workingWeek || !isWeekend));
                 return (
                   <div
                     key={iso}
                     role="gridcell"
-                    className={`year-grid__cell${isWeekend ? ' is-weekend' : ''}${info ? ' is-entry' : ''}${
-                      info?.tentative ? ' is-tentative' : ''
+                    className={`year-grid__cell${isWeekend ? ' is-weekend' : ''}${showEntry ? ' is-entry' : ''}${
+                      info?.tentative && showEntry ? ' is-tentative' : ''
                     }`}
-                    style={info ? { background: info.color, ...entryTextStyle(info.color) } : undefined}
+                    style={info && showEntry ? { background: info.color, ...entryTextStyle(info.color) } : undefined}
                     aria-label={`${WEEKDAY_SHORT[weekday(iso)]} ${iso}${info ? `, ${info.label}` : ''}`}
                     title={`${iso}${info ? ` · ${info.label}` : ''}`}
                   >
@@ -98,6 +107,7 @@ export function SharedPlanView({ plan }: { plan: SharedPlan }) {
           ))}
         </div>
       </div>
+      <Footer />
     </div>
   );
 }

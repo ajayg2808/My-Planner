@@ -1,8 +1,12 @@
-# User guide
+# My Planner User Guide
 
 Plan your time off, understand your balance, and keep your data in your control.
 
 ## Getting started
+
+On first use, enter a display name, choose a holiday region and plan-year start, and select your working days. Choose **Start planning** to save the setup. You can change these choices later in Settings.
+
+![First-run setup with a holiday region and working week](./setup.png)
 
 1. Choose a **public holiday region** and **working week** in Settings. Add company holidays or optional festivals under Holidays.
 2. Open **Balances** and select **Manage categories** to review your leave types, entitlements, carry-over, and suggestion rules.
@@ -13,9 +17,9 @@ Plan your time off, understand your balance, and keep your data in your control.
 
 Use **Year** for the calendar or **List** to find and edit entries. Select a day or drag across a range to open the entry editor. Double-click an existing entry to edit it.
 
-![Example calendar showing a festival option, public holiday, and bridge days](./calendar.png)
+![Calendar showing a multi-week tentative leave with weekends retaining their non-working-day color](./calendar.png)
 
-*Example calendar. Dates and holidays depend on your selected year and region.*
+*A leave spanning multiple weeks leaves non-working days in their week-off color.*
 
 - **Leave category:** A type of entry, such as General Leave or Earned Leave. Its color appears on the calendar.
 - **Confirmed:** A booking you have committed to. Confirmed working days count against a tracked balance.
@@ -28,9 +32,19 @@ Entries can include a destination and note. The editor warns about overlaps and 
 
 *The entry editor lets you choose dates, status, and optional details.*
 
+Choose **List** to review entries for the plan year. Use **Filter by type** to narrow the list, and use **Edit** or **Delete** on a row to change or remove an entry.
+
+![Entry list with a category filter, confirmed and tentative entries, and edit and delete controls](./list.png)
+
+When editing a non-festival entry, use **Move** to shift it by one day or one week. For a multi-day entry, choose the date the second part starts and select **Split** to create two entries.
+
+![Edit entry dialog scrolled to the Move and Split controls](./entry-actions.png)
+
 ## Categories and balances
 
 In **Balances**, select **Manage categories** to add, rename, recolor, or delete a category and set its allowance for the displayed plan year.
+
+![Balances panel showing remaining days, tracked categories, and the Manage categories button](./balances.png)
 
 ![Manage categories dialog showing allowances and bridge-day rules](./categories.png)
 
@@ -46,17 +60,21 @@ Future years inherit each category's entitlement until you change it for a parti
 
 ## Holidays and festivals
 
-Choose **Holidays** to select a region, add company holidays or optional festivals, and hide or restore holidays. Region profiles do not necessarily include every local or observed holiday.
+Choose **Holidays** to select a region, add company holidays or optional festivals, and hide or restore holidays. Use the edit icon at the start of a row to change a holiday's date, name, or type. Region profiles do not necessarily include every local or observed holiday.
 
-![Holidays dialog with an optional festival and its Take off checkbox](./holidays.png)
+![Holidays dialog with selected rows, the repeat-year choice, and Copy selected button](./holidays.png)
 
-*Select Take off for an optional festival you plan to use.*
+*Select one or more rows to copy holidays. Select Take off separately for an optional festival you plan to use.*
+
+![Holiday edit form showing date, name, type, Save changes, and Cancel](./holiday-edit.png)
 
 - **Public holiday:** A holiday supplied by the selected regional profile.
 - **Company holiday:** A mandatory day off you add yourself.
 - **Festival option:** An optional festival that becomes a day off only when you choose **Take off**. Festival Holiday leave can be booked only on a listed optional festival date.
 
 Selecting a festival creates a confirmed Festival Holiday entry. Hiding a selected festival removes that selection.
+
+Select one or more holidays, or use **Select all**, then choose **Next year** or **Every future year** and choose **Copy selected**. Copies use the same month and day, so check festival dates and edit each year as needed; February 29 is skipped in non-leap years. Copied optional festivals are not booked automatically. **Stop repeat** prevents new future copies without removing existing ones; deleting an individual repeated holiday affects only that year.
 
 ## Bridge Days
 
@@ -78,17 +96,25 @@ Set each rule in **Manage categories**. **Accept** adds ordinary leave as tentat
 
 Settings lets you change your display name, public holiday region, working week, date format, theme, first day of week, suggestion limit, and whether tentative leave counts against balances.
 
+![Settings dialog with region, plan year, date format, theme, and working-week controls](./settings.png)
+
+Clear a day in **Working week** to make it a week off. By default, the day is off every week. If it is only off in some weeks, choose **Off on selected weeks** and select those weeks of the month. For example, select **2nd** and **4th** for Saturday when the 1st, 3rd, and 5th Saturdays are working days. Changing the holiday region resets the working week to that region's default.
+
 New display names can contain up to 12 characters. Longer names from older backups remain saved, but the toolbar shows only the first 12 characters.
 
 **Plan year** is the 12-month period used for balances and quarterly summaries. Change its start month in Settings; use the arrows in the toolbar to switch years.
 
 Insights summarizes booked days, remaining balances, the longest break, upcoming leave, and distribution by category, month, and quarter.
 
+![Insights panel showing booked days, remaining balance, category totals, and monthly and quarterly distribution](./insights.png)
+
 ## Backups and sharing
 
 > **Your data stays local:** Planner data is stored in this browser on this device, not on a server. Another browser or site address will have its own data.
 
 Use **Import/ Export** to save a full backup or export selected entries, holidays, a calendar, or the year grid. A full backup can be restored; PDF and image reports are not backups.
+
+![Export tab with full backup and file format options](./export.png)
 
 Full backup CSV files use section, record, path, type, and value columns. Entry and holiday CSV files use one row per item. Older backup CSV files can still be imported.
 
@@ -97,6 +123,8 @@ Full backup CSV files use section, record, path, type, and value columns. Entry 
 For a backup import, **Merge** updates matching records and retains other records. Turning Merge off replaces the existing planner data. Review the file and warning before importing.
 
 **Share** creates a read-only link containing the plan snapshot. Anyone with the link can view it. You can choose whether to include category names and notes or share availability only.
+
+![Share tab with the plan name, detail option, and Create link button](./share.png)
 
 ## Frequently asked questions
 

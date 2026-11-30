@@ -3,14 +3,15 @@ import { BalancesPanel } from './components/BalancesPanel';
 import { BalanceManagementDialog } from './components/BalanceManagementDialog';
 import { EntryDialog } from './components/EntryDialog';
 import { EntryListPanel } from './components/EntryListPanel';
+import { Footer } from './components/Footer';
 import { HolidaysDialog } from './components/HolidaysDialog';
 import { InsightsPanel } from './components/InsightsPanel';
 import { Legend } from './components/Legend';
+import { Modal } from './components/Modal';
 import { Onboarding } from './components/Onboarding';
 import { OpportunitiesPanel } from './components/OpportunitiesPanel';
 import { SettingsDialog } from './components/SettingsDialog';
 import { TopBar, TopBarBrand, type MainView } from './components/TopBar';
-import { TransferDialog } from './components/TransferDialog';
 import { YearGrid, type DateSelection } from './components/YearGrid';
 import { deleteEntries } from './data/repository';
 import { guidePathForPlanner, isGuidePath, plannerPathForGuide } from './data/guideRoute';
@@ -25,6 +26,7 @@ type SidePanel = 'balances' | 'opportunities' | 'insights';
 const sidePanels: SidePanel[] = ['balances', 'opportunities', 'insights'];
 
 const UserGuide = lazy(() => import('./components/MarkdownGuide'));
+const TransferDialog = lazy(() => import('./components/TransferDialog').then((module) => ({ default: module.TransferDialog })));
 
 export function App() {
   const { ready, settings, today, setYear, range, yearEntries, types } = usePlanner();
@@ -32,7 +34,7 @@ export function App() {
 
   const [view, setView] = useState<MainView>('grid');
   const [guideOpen, setGuideOpen] = useState(() => isGuidePath(window.location.pathname));
-  const guideButtonRef = useRef<HTMLButtonElement>(null);
+  const guideButtonRef = useRef<HTMLAnchorElement>(null);
   const overflowButtonRef = useRef<HTMLButtonElement>(null);
   const guideReturnPosition = useRef({
     scrollY: 0,
@@ -135,9 +137,10 @@ export function App() {
         onOpenGuide={() => {
           const { pathname, search, hash } = window.location;
           guideReturnPosition.current = { scrollY: window.scrollY, pathname, search, hash };
-          history.pushState(null, '', `${guidePathForPlanner(pathname)}${search}`);
+          history.pushState(null, '', `${guidePathForPlanner(pathname)}/${search}`);
           setGuideOpen(true);
         }}
+        guideHref={`${guidePathForPlanner(window.location.pathname)}/`}
         guideButtonRef={guideButtonRef}
         overflowButtonRef={overflowButtonRef}
         onGoToToday={() => {
@@ -230,6 +233,8 @@ export function App() {
         </aside>
       </main>
 
+      <Footer />
+
       {!settings.onboarded && !skipOnboarding && (
         <Onboarding year={range.year} onDone={() => setSkipOnboarding(true)} />
       )}
@@ -292,7 +297,11 @@ export function App() {
       {(dialog === 'holidays' || dialog === 'settings-holidays') && (
         <HolidaysDialog onClose={() => setDialog(dialog === 'settings-holidays' ? 'settings' : null)} />
       )}
-      {dialog === 'transfer' && <TransferDialog onClose={() => setDialog(null)} gridRef={gridRef} />}
+      {dialog === 'transfer' && (
+        <Suspense fallback={<Modal title="Import/ Export" onClose={() => setDialog(null)}><p role="status">Loading...</p></Modal>}>
+          <TransferDialog onClose={() => setDialog(null)} gridRef={gridRef} />
+        </Suspense>
+      )}
     </div>
   );
 }

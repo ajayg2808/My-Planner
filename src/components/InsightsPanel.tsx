@@ -71,7 +71,7 @@ export function InsightsPanel() {
           <li key={bucket.month} className="bar-chart__item">
             <span className="bar-chart__bar" style={{ height: `${(bucket.days / maxMonth) * 100}%` }} title={`${bucket.label}: ${bucket.days} days`} />
             <span className="bar-chart__label">{bucket.label}</span>
-            <span className="bar-chart__value">{bucket.days || ''}</span>
+            <span className="bar-chart__value">{bucket.days || '0'}</span>
           </li>
         ))}
       </ul>

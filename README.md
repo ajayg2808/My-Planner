@@ -30,4 +30,4 @@ Open the local address printed by Vite. See the [development guide](docs/develop
 - [Hosting and deployment](docs/deployment/hosting.md): hosting, GitHub Pages, and releases.
 - [Requirements](docs/Requirement.md): detailed project requirements.
 
-The user guide is also available inside the app. Direct links to its `/guide` route require the host to serve the app's `index.html` for that route; Vite's development and preview servers do this automatically.
+The user guide is also available inside the app and as a directly accessible `/guide/` page in production builds.

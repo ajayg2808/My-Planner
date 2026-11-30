@@ -25,15 +25,19 @@ jobs:
           node-version: 20
           cache: npm
 
+      - id: pages
+        uses: actions/configure-pages@v5
+
       - run: npm ci
       - run: npm run build
+        env:
+          VITE_SITE_URL: ${{ steps.pages.outputs.base_url }}
 
       - name: Version offline cache
         run: |
           sed -i "s/const CACHE = 'my-planner-v1';/const CACHE = 'my-planner-${GITHUB_SHA}';/" dist/sw.js
           grep -Fq "const CACHE = 'my-planner-${GITHUB_SHA}';" dist/sw.js
 
-      - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

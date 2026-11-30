@@ -1,17 +1,20 @@
 import { useState } from 'react';
 import { REGION_PROFILES, getProfile } from '../data/holidayProfiles';
 import { completeOnboarding, updateSettings } from '../data/repository';
-import { MONTH_NAMES, WEEKDAY_NAMES } from '../domain/date';
+import { MONTH_NAMES } from '../domain/date';
 import { MAX_DISPLAY_NAME_LENGTH, truncateDisplayName } from '../domain/displayName';
+import type { WeekOffRule } from '../domain/types';
 import { usePlanner } from '../state/PlannerProvider';
 import { useToast } from '../state/toast';
 import { Modal } from './Modal';
+import { WorkingWeekFields } from './WorkingWeekFields';
 
 export function Onboarding({ year, onDone }: { year: number; onDone: () => void }) {
   const { settings } = usePlanner();
   const { notify } = useToast();
   const [regionCode, setRegionCode] = useState('NONE');
   const [workingWeek, setWorkingWeek] = useState<number[]>([1, 2, 3, 4, 5]);
+  const [weekOffRules, setWeekOffRules] = useState<WeekOffRule[]>([]);
   const [planYearStartMonth, setPlanYearStartMonth] = useState(1);
   const [defaultDisplayName] = useState(() => truncateDisplayName(settings.displayName?.trim() || `planmate${String(Math.floor(Math.random() * 10000)).padStart(4, '0')}`));
   const [displayName, setDisplayName] = useState(defaultDisplayName);
@@ -25,11 +28,6 @@ export function Onboarding({ year, onDone }: { year: number; onDone: () => void 
       onDone();
     }
   };
-
-  const toggleDay = (day: number) =>
-    setWorkingWeek((current) =>
-      current.includes(day) ? current.filter((value) => value !== day) : [...current, day].sort((a, b) => a - b),
-    );
 
   return (
     <Modal
@@ -46,7 +44,7 @@ export function Onboarding({ year, onDone }: { year: number; onDone: () => void 
             type="button"
             className="button button--primary"
             onClick={async () => {
-              await completeOnboarding({ displayName: displayName.trim() || defaultDisplayName, regionCode, workingWeek, planYearStartMonth, year });
+              await completeOnboarding({ displayName: displayName.trim() || defaultDisplayName, regionCode, workingWeek, weekOffRules, planYearStartMonth, year });
               onDone();
             }}
           >
@@ -78,6 +76,7 @@ export function Onboarding({ year, onDone }: { year: number; onDone: () => void 
             onChange={(event) => {
               setRegionCode(event.target.value);
               setWorkingWeek(getProfile(event.target.value).workingWeek);
+              setWeekOffRules([]);
             }}
           >
             {REGION_PROFILES.map((profile) => (
@@ -101,17 +100,14 @@ export function Onboarding({ year, onDone }: { year: number; onDone: () => void 
 
       </div>
 
-      <fieldset className="fieldset">
-        <legend>Working week</legend>
-        <div className="chip-row">
-          {WEEKDAY_NAMES.map((name, index) => (
-            <label key={name} className={`chip${workingWeek.includes(index) ? ' is-on' : ''}`}>
-              <input type="checkbox" checked={workingWeek.includes(index)} onChange={() => toggleDay(index)} />
-              {name.slice(0, 3)}
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      <WorkingWeekFields
+        workingWeek={workingWeek}
+        weekOffRules={weekOffRules}
+        onChange={(value) => {
+          setWorkingWeek(value.workingWeek);
+          setWeekOffRules(value.weekOffRules);
+        }}
+      />
     </Modal>
   );
 }
