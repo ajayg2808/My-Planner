@@ -28,6 +28,7 @@ Open the local address printed by Vite. See the [development guide](docs/develop
 - [Development guide](docs/development/setup-and-architecture.md): setup, commands, architecture, and requirements.
 - [Data and transfers](docs/reference/data-and-transfer.md): local storage, backups, sharing, and formats.
 - [Hosting and deployment](docs/deployment/hosting.md): hosting, GitHub Pages, and releases.
+- [Delivery process](docs/deployment/delivery.md): preparing, reviewing, and synchronizing a delivery.
 - [Requirements](docs/Requirement.md): detailed project requirements.
 
 The user guide is also available inside the app and as a directly accessible `/guide/` page in production builds.

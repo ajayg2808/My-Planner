@@ -1,0 +1,55 @@
+name: Prepare delivery
+
+on:
+  workflow_dispatch:
+    inputs:
+      phase:
+        description: "prepare, status, review, or sync"
+        required: true
+        type: choice
+        options: [prepare, status, review, sync]
+      delivery_name:
+        description: "Delivery identifier (lowercase letters, digits and hyphens)"
+        required: true
+        type: string
+      description:
+        description: "Delivery purpose (used when creating the delivery PR)"
+        required: false
+        type: string
+      delivery_pr:
+        description: "Delivery PR number (required for status, review and sync)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: delivery
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require workflow from main
+        env:
+          WORKFLOW_REF: ${{ github.ref }}
+        run: |
+          if [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
+            echo "::error::Select main when dispatching this workflow."
+            exit 1
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run delivery phase
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DELIVERY_PHASE: ${{ inputs.phase }}
+          DELIVERY_NAME: ${{ inputs.delivery_name }}
+          DELIVERY_DESCRIPTION: ${{ inputs.description }}
+          DELIVERY_PR: ${{ inputs.delivery_pr }}
+        run: node .github/scripts/delivery.mjs
