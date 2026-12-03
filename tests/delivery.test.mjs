@@ -26,6 +26,7 @@ const path = args.find(arg => arg.startsWith('repos/owner/repo/')).slice('repos/
 const method = args.includes('POST') ? 'POST' : 'GET';
 const body = args.includes('--input') ? JSON.parse(fs.readFileSync(0, 'utf8')) : null;
 fs.appendFileSync(process.env.MOCK_LOG, JSON.stringify({method, path, body}) + '\\n');
+if (config.failPath === path) { console.error('gh: unavailable (HTTP 503)'); process.exit(1); }
 let result;
 if (path === 'branches/main') result = {commit: {sha: '${source}'}};
 else if (path === 'branches/deploy') result = {commit: {sha: '${baseline}'}};
@@ -95,6 +96,7 @@ test('workflow is manual, serialized, and protects main dispatch', () => {
   assert.equal(workflow.concurrency.group, 'delivery');
   assert.equal(workflow.concurrency['cancel-in-progress'], false);
   assert.deepEqual(workflow.permissions, { contents: 'write', 'pull-requests': 'write' });
+  assert.equal(workflow.jobs.delivery.defaults.run.shell, 'bash');
   assert.ok(!steps.some((step) => step.uses || step.run?.includes('delivery.mjs')));
   for (const step of steps) execFileSync('bash', ['-n', '-c', step.run]);
 });
@@ -146,6 +148,18 @@ test('review errors and feedback are reported', () => {
     assert.match(f.summary(), /COMMENTED.*review-url/);
     assert.match(f.summary(), /comment-url/);
   } finally { f.clean(); }
+});
+
+test('PR mergeability preserves false and API failures stop piped steps', () => {
+  const f = fixture({ delivery: { ...pull, mergeable: false }, failPath: 'pulls/12/reviews?per_page=100' }, { DELIVERY_PHASE: 'status', DELIVERY_PR: '12' });
+  const sync = fixture({ failPath: 'pulls' }, { DELIVERY_PHASE: 'sync', DELIVERY_PR: '12' });
+  try {
+    ok(f.run('Verify delivery PR'));
+    assert.match(f.summary(), /mergeable: false/);
+    assert.notEqual(f.run('Report review feedback').status, 0);
+    assert.notEqual(sync.run('Create or reuse synchronization PR').status, 0);
+    assert.ok(!sync.calls().some((call) => call.method === 'POST'));
+  } finally { f.clean(); sync.clean(); }
 });
 
 test('sync requires merged matching head and creates only a delivery-to-main PR', () => {

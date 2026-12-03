@@ -32,6 +32,9 @@ concurrency:
 jobs:
   delivery:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
       DELIVERY_PHASE: ${{ inputs.phase }}
@@ -138,7 +141,7 @@ jobs:
             echo "::error::PR #$DELIVERY_PR is not the $BRANCH delivery PR to deploy in this repository."
             exit 1
           fi
-          jq -r '"Delivery PR #\(.number): \(.html_url) (\(if .merged then "merged" else .state end); mergeable: \(.mergeable // "being calculated"))."' <<< "$pull" | tee -a "$GITHUB_STEP_SUMMARY"
+          jq -r '"Delivery PR #\(.number): \(.html_url) (\(if .merged then "merged" else .state end); mergeable: \(if .mergeable == null then "being calculated" else .mergeable end))."' <<< "$pull" | tee -a "$GITHUB_STEP_SUMMARY"
           if [[ "$DELIVERY_PHASE" == review ]] && [ "$(jq -r .state <<< "$pull")" != open ]; then
             echo "::error::Copilot review requires an open delivery PR."
             exit 1
