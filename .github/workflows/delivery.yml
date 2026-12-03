@@ -1,6 +1,9 @@
 name: Prepare delivery
 
 on:
+  pull_request_target:
+    types: [closed]
+    branches: [deploy]
   workflow_dispatch:
     inputs:
       phase:
@@ -28,27 +31,36 @@ permissions:
 concurrency:
   group: delivery
   cancel-in-progress: false
+  queue: max
 
 jobs:
   delivery:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
     defaults:
       run:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      DELIVERY_PHASE: ${{ inputs.phase }}
+      DELIVERY_PHASE: ${{ github.event_name == 'pull_request_target' && 'sync' || inputs.phase }}
       DELIVERY_NAME: ${{ inputs.delivery_name }}
       DELIVERY_DESCRIPTION: ${{ inputs.description }}
-      DELIVERY_PR: ${{ inputs.delivery_pr }}
+      DELIVERY_PR: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.number || inputs.delivery_pr }}
     steps:
       - name: Validate dispatch
         id: validate
         env:
           WORKFLOW_REF: ${{ github.ref }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_HEAD: ${{ github.event.pull_request.head.ref }}
+          EVENT_HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         run: |
           fail() { echo "::error::$1"; exit 1; }
-          if [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
+          if [ "$EVENT_NAME" = pull_request_target ]; then
+            [[ "${EVENT_HEAD_REPO,,}" = "${GITHUB_REPOSITORY,,}" && "$EVENT_HEAD" = delivery/* ]] ||
+              fail "Automatic sync requires a same-repository delivery branch. Follow the documented manual recovery procedure."
+            DELIVERY_NAME="${EVENT_HEAD#delivery/}"
+          elif [ "$WORKFLOW_REF" != "refs/heads/main" ]; then
             fail "Select main when dispatching this workflow."
           fi
           [[ "$GITHUB_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || fail "Invalid repository."
@@ -59,6 +71,7 @@ jobs:
           if [[ "$DELIVERY_PHASE" != prepare && ! "$DELIVERY_PR" =~ ^[1-9][0-9]*$ ]]; then
             fail "A delivery PR number is required."
           fi
+          if [ "$EVENT_NAME" = pull_request_target ]; then echo "DELIVERY_NAME=$DELIVERY_NAME" >> "$GITHUB_ENV"; fi
           echo "branch=delivery/$DELIVERY_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Verify core branches
@@ -176,7 +189,7 @@ jobs:
 
       - name: Verify synchronization safety
         id: sync
-        if: inputs.phase == 'sync'
+        if: github.event_name == 'pull_request_target' || inputs.phase == 'sync'
         env:
           BRANCH: ${{ steps.validate.outputs.branch }}
         run: |
@@ -225,7 +238,7 @@ jobs:
           fi
 
       - name: Create or reuse synchronization PR
-        if: inputs.phase == 'sync' && steps.sync.outputs.needed == 'true'
+        if: (github.event_name == 'pull_request_target' || inputs.phase == 'sync') && steps.sync.outputs.needed == 'true'
         env:
           BRANCH: ${{ steps.validate.outputs.branch }}
         run: |
