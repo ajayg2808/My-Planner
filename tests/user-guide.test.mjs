@@ -11,6 +11,8 @@ let UserGuide;
 let guideRoute;
 let TopBarBrand;
 let SharedPlanView;
+let tentativeStripeLayout;
+let tentativeEntryStyle;
 
 before(async () => {
   server = await createServer({
@@ -21,9 +23,50 @@ before(async () => {
   guideRoute = await server.ssrLoadModule('/src/data/guideRoute.ts');
   ({ TopBarBrand } = await server.ssrLoadModule('/src/components/TopBar.tsx'));
   ({ SharedPlanView } = await server.ssrLoadModule('/src/components/SharedPlanView.tsx'));
+  ({ tentativeStripeLayout, tentativeEntryStyle } = await server.ssrLoadModule('/src/domain/color.ts'));
 });
 
 after(async () => { await server?.close(); });
+
+test('tentative stripes fit whole equal bands with a minimum of two across cell sizes', () => {
+  let previousCount = 2;
+  for (let size = 8; size <= 200; size++) {
+    const { count, fill, gap } = tentativeStripeLayout(size, size);
+    assert.ok(count >= 2 && count >= previousCount);
+    assert.ok(Math.abs(count * fill + (count - 1) * gap - Math.SQRT2 * size) < 0.000001);
+    assert.ok(Math.abs(fill - gap * 3) < 0.000001);
+    if (count > 2) assert.ok(fill >= 3 && fill < 5);
+    previousCount = count;
+  }
+  assert.equal(tentativeStripeLayout(32, 28).count, 10);
+  const half = tentativeEntryStyle('#123456', true, undefined, 12, 12).background;
+  assert.equal((half.match(/#123456/g) ?? []).length, 2);
+  assert.match(half, /#123456 [\d.]+% 50%/);
+});
+
+test('tentative stripe count grows as cells widen while their height stays fixed', () => {
+  const widths = [20, 40, 80, 160, 320];
+  const counts = widths.map((width) => tentativeStripeLayout(width, 26).count);
+  for (let index = 1; index < counts.length; index++) {
+    assert.ok(counts[index] > counts[index - 1]);
+  }
+  for (const width of widths) {
+    const { count, fill, gap } = tentativeStripeLayout(width, 26);
+    assert.ok(Math.abs(count * fill + (count - 1) * gap - Math.hypot(width, 26)) < 0.000001);
+  }
+});
+
+test('visible stripe bands stay parallel to the bottom-left to top-right cell diagonal', () => {
+  for (const [width, height] of [[20, 80], [32, 32], [80, 20], [160, 26]]) {
+    const background = tentativeEntryStyle('#123456', false, undefined, width, height).background;
+    const degrees = Number(background.match(/linear-gradient\(([\d.]+)deg/)[1]);
+    const radians = degrees * Math.PI / 180;
+    assert.ok(Math.abs(width * Math.sin(radians) + height * Math.cos(radians)) < 0.000001);
+    const half = tentativeEntryStyle('#123456', true, undefined, width, height).background;
+    const directions = [...half.matchAll(/linear-gradient\(([\d.]+)deg/g)].map((match) => Number(match[1]));
+    assert.deepEqual(directions, [degrees, degrees]);
+  }
+});
 
 test('guide renders Markdown sections, screenshots, and a Back button', () => {
   const html = renderToStaticMarkup(createElement(UserGuide, {
@@ -90,7 +133,8 @@ test('shared plans retain weekend colors when an entry spans them', () => {
   for (const date of ['2026-01-02', '2026-01-05']) {
     assert.match(cell(date), /is-entry/);
     assert.match(cell(date), /is-tentative/);
-    assert.match(cell(date), /background:#123456/);
+    assert.match(cell(date), /background:linear-gradient\([\d.]+deg, #123456 0%/);
+    assert.match(cell(date), /#123456 [\d.]+% 100%\)/);
   }
 });
 

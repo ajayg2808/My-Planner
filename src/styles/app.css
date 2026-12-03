@@ -1093,7 +1093,7 @@ textarea {
 .month-block__day.is-festival-selected { background: #f6dd7e; color: #2a1f17; }
 .month-block__day.is-entry { color: #fff; text-shadow: 0 1px 1px rgb(0 0 0 / 60%); }
 .month-block__day.is-tentative { border: 1px dashed currentcolor; }
-.month-block__day.is-half { background-image: linear-gradient(135deg, transparent 50%, var(--bg-sunken) 50%) !important; }
+.month-block__day.is-half:not(.is-tentative) { background-image: linear-gradient(135deg, transparent 50%, var(--bg-sunken) 50%) !important; }
 .month-block__day.is-bridge { box-shadow: inset 0 0 0 1px var(--accent); }
 .month-block__day.is-highlighted { box-shadow: inset 0 0 0 2px var(--warning); }
 .month-block__day.is-selected { outline: 2px solid var(--accent); outline-offset: -2px; }
@@ -1207,7 +1207,6 @@ textarea {
 .year-grid__cell.is-tentative {
   border-style: dashed;
   border-color: var(--text);
-  opacity: 0.82;
 }
 
 .year-grid__cell.is-half::after {

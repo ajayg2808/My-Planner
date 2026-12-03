@@ -52,3 +52,32 @@ export function entryTextStyle(background: string): { color: string; textShadow?
   const color = readableTextColor(background);
   return color === LIGHT_TEXT ? { color } : { color, textShadow: 'none' };
 }
+
+export function tentativeStripeLayout(width: number, height: number): { count: number; fill: number; gap: number } {
+  const span = Math.hypot(width, height);
+  const targetFill = 3;
+  const targetGap = targetFill / 3;
+  const count = Math.max(2, Math.floor((span + targetGap) / (targetFill + targetGap)));
+  const fill = span / (count + (count - 1) / 3);
+  return { count, fill, gap: fill / 3 };
+}
+
+export function tentativeEntryStyle(color: string, half = false, secondaryColor?: string, width = 32, height = 28): { background: string; color: string; textShadow: string } {
+  const { count } = tentativeStripeLayout(half ? width / 2 : width, half ? height / 2 : height);
+  const direction = `${180 - Math.atan2(height, width) * 180 / Math.PI}deg`;
+  const limit = half ? 50 : 100;
+  const unit = limit / (count * 4 - 1);
+  const stops: string[] = [];
+  for (let index = 0; index < count; index++) {
+    const start = index * 4 * unit;
+    const end = index === count - 1 ? limit : start + 3 * unit;
+    stops.push(`${index % 2 && secondaryColor ? secondaryColor : color} ${start}% ${end}%`);
+    if (index < count - 1) stops.push(`transparent ${end}% ${(index + 1) * 4 * unit}%`);
+  }
+  const stripes = `linear-gradient(${direction}, ${stops.join(', ')})`;
+  return {
+    background: half ? `linear-gradient(${direction}, transparent 50%, var(--bg-sunken) 50%), ${stripes}` : stripes,
+    color: 'var(--text)',
+    textShadow: '0 0 2px var(--bg), 0 0 2px var(--bg)',
+  };
+}

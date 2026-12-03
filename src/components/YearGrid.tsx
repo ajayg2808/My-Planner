@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { entryTextStyle } from '../domain/color';
+import { entryTextStyle, tentativeEntryStyle } from '../domain/color';
 import { planYearMonths, MONTH_NAMES, WEEKDAY_SHORT, daysInMonth, makeISO, weekday } from '../domain/date';
 import type { Entry, ISODate } from '../domain/types';
 import { usePlanner } from '../state/PlannerProvider';
+import { useTentativeStripes } from './useTentativeStripes';
 
 export interface DateSelection {
   start: ISODate;
@@ -44,6 +45,7 @@ export function YearGrid({
   );
   const dragging = useRef(false);
   const gridRef = useRef<HTMLDivElement>(null);
+  useTentativeStripes(gridRef);
 
   useEffect(() => {
     setFocusDate(today >= range.start && today <= range.end ? today : range.start);
@@ -270,8 +272,12 @@ export function YearGrid({
                   key={iso}
                   role="gridcell"
                   data-date={iso}
+                  data-stripe-color={showEntry && tentative && primaryType ? festivalSelected ? festivalTypeColor : primaryType.color : undefined}
+                  data-stripe-secondary={showEntry && tentative && !festivalSelected ? secondaryType?.color : undefined}
                   className={classes}
-                  style={background ? { background, ...textStyle } : undefined}
+                  style={background ? showEntry && tentative && primaryType
+                    ? tentativeEntryStyle(festivalSelected ? festivalTypeColor : primaryType.color, half, festivalSelected ? undefined : secondaryType?.color)
+                    : { background, ...textStyle } : undefined}
                   tabIndex={iso === focusDate ? 0 : -1}
                   aria-selected={selected}
                   aria-current={iso === today ? 'date' : undefined}
