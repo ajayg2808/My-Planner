@@ -6,9 +6,11 @@ import { run, validateInput } from '../.github/scripts/delivery.mjs';
 
 const input = { phase: 'prepare', name: 'release-1', description: 'Release', owner: 'owner', repo: 'owner/repo' };
 const branch = 'delivery/release-1';
-const pull = { number: 12, state: 'open', merged: false, html_url: 'https://github.com/owner/repo/pull/12', base: { ref: 'deploy' }, head: { ref: branch, sha: 'abc', repo: { full_name: 'owner/repo' } } };
+const source = 'a'.repeat(40);
+const baseline = 'b'.repeat(40);
+const pull = { number: 12, state: 'open', merged: false, body: `<!-- delivery-source:${source} delivery-deploy:${baseline} -->`, html_url: 'https://github.com/owner/repo/pull/12', base: { ref: 'deploy' }, head: { ref: branch, sha: 'abc', repo: { full_name: 'owner/repo' } } };
 
-function fixture({ exists = false, prs = [], delivery = pull, head = 'abc', ahead = 1, reviewError = false } = {}) {
+function fixture({ exists = false, prs = [], delivery = pull, head = 'abc', ahead = 1, reviewError = false, deliveryCommits = [], deployCommits = [] } = {}) {
   const calls = [];
   const reports = [];
   const api = (method, path, body) => {
@@ -29,6 +31,8 @@ function fixture({ exists = false, prs = [], delivery = pull, head = 'abc', ahea
       return { state: 'PENDING' };
     }
     if (path === `compare/main...${branch}`) return { ahead_by: ahead };
+    if (path === `compare/${source}...abc?per_page=100&page=1`) return { status: 'ahead', commits: deliveryCommits };
+    if (path === `compare/${source}...${baseline}?per_page=100&page=1`) return { status: 'diverged', commits: deployCommits };
     if (path.startsWith('pulls/12/reviews?')) return [{ user: { login: 'Copilot' }, state: 'COMMENTED', html_url: 'review-url' }];
     if (path.startsWith('pulls/12/comments?')) return [{ user: { login: 'Copilot' }, html_url: 'comment-url' }];
     throw new Error(`Unexpected ${method} ${path}`);
@@ -98,4 +102,14 @@ test('sync requires the merged matching delivery head and never uses deploy as h
   const noChanges = fixture({ delivery: { ...pull, merged: true, state: 'closed' }, ahead: 0 });
   await run({ ...input, phase: 'sync', pr: '12' }, noChanges.api, noChanges.report);
   assert.ok(!noChanges.calls.some((c) => c.method === 'POST'));
+});
+
+test('sync rejects merge commits and deploy-only baseline commits', async () => {
+  const delivery = { ...pull, merged: true, state: 'closed' };
+  const merge = fixture({ delivery, deliveryCommits: [{ sha: 'merge', parents: [{}, {}] }] });
+  await assert.rejects(run({ ...input, phase: 'sync', pr: '12' }, merge.api, merge.report), /merge commits/);
+  const imported = fixture({ delivery, deliveryCommits: [{ sha: 'deploy-only', parents: [{}] }], deployCommits: [{ sha: 'deploy-only' }] });
+  await assert.rejects(run({ ...input, phase: 'sync', pr: '12' }, imported.api, imported.report), /deploy baseline/);
+  const missing = fixture({ delivery: { ...delivery, body: '' } });
+  await assert.rejects(run({ ...input, phase: 'sync', pr: '12' }, missing.api, missing.report), /baseline marker/);
 });

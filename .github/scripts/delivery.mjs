@@ -37,7 +37,7 @@ export async function run(input, api, report) {
   const ref = `git/ref/heads/${branch}`;
   const getBranch = (name) => api('GET', `branches/${name}`);
   const main = getBranch('main');
-  getBranch('deploy');
+  const deploy = getBranch('deploy');
   const listPulls = (base) => {
     const results = [];
     for (let page = 1; ; page++) {
@@ -84,6 +84,7 @@ export async function run(input, api, report) {
     report(`Created ${branch} from main at ${main.commit.sha}.`);
     const body = [
       `Delivery **${name}** from \`main\` via \`${branch}\` to \`deploy\`.`,
+      `<!-- delivery-source:${main.commit.sha} delivery-deploy:${deploy.commit.sha} -->`,
       '',
       `Purpose: ${description || 'Deliver approved changes from main.'}`,
       '',
@@ -118,6 +119,24 @@ export async function run(input, api, report) {
   if (!pull.merged) throw new Error('Merge the delivery PR into deploy through GitHub after required checks and approvals pass, then rerun sync.');
   const head = getBranch(branch);
   if (head.commit.sha !== pull.head.sha) throw new Error(`The delivery branch no longer matches the merged PR head. Do not sync it; follow the documented recovery procedure.`);
+  const marker = pull.body?.match(/<!-- delivery-source:([0-9a-f]{40}) delivery-deploy:([0-9a-f]{40}) -->/);
+  if (!marker) throw new Error('The delivery PR has no valid source and deploy baseline marker. Follow the documented manual recovery procedure.');
+  const compareCommits = (base, target) => {
+    const commits = [];
+    let first;
+    for (let page = 1; ; page++) {
+      const result = api('GET', `compare/${base}...${encodeURIComponent(target)}?per_page=100&page=${page}`);
+      first ||= result;
+      commits.push(...result.commits);
+      if (result.commits.length < 100) return { status: first.status, commits };
+    }
+  };
+  const deliveryChanges = compareCommits(marker[1], head.commit.sha);
+  if (!['ahead', 'identical'].includes(deliveryChanges.status)) throw new Error('Delivery branch is not descended from its recorded main source. Use manual recovery.');
+  if (deliveryChanges.commits.some((commit) => commit.parents.length > 1)) throw new Error('Delivery contains merge commits after its source. Do not sync deploy history; use manual recovery.');
+  const deployChanges = compareCommits(marker[1], marker[2]);
+  const deployOnly = new Set(deployChanges.commits.map((commit) => commit.sha));
+  if (deliveryChanges.commits.some((commit) => deployOnly.has(commit.sha))) throw new Error('Delivery contains commits from the recorded deploy baseline. Use manual recovery.');
   const comparison = api('GET', `compare/main...${branch}`);
   if (comparison.ahead_by === 0) {
     report('The delivery branch has no commits to synchronize to main.');
