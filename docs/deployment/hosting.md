@@ -18,7 +18,7 @@ The production service worker caches previously loaded same-origin resources. De
 
 ## GitHub Pages
 
-In a standalone repository, enable **Settings > Pages > Source: GitHub Actions**. The included [deployment workflow](../../.github/workflows/deploy.yml) builds and deploys pushes to the `deploy` branch and can also be started manually. It builds the complete application, including the Markdown user guide.
+In a standalone repository, enable **Settings > Pages > Source: GitHub Actions**. The included [CI/CD workflow](../../.github/workflows/ci-cd.yml) coordinates delivery from `main` to `deploy` and handles deployment. See the [CI/CD guide](./ci-cd-guide.md) for workflow details, branch setup, and usage instructions.
 
 ## Search indexing
 
