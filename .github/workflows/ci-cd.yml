@@ -5,21 +5,12 @@ on:
     branches: [deploy]
   workflow_dispatch:
     inputs:
-      action:
-        description: "Delivery action"
-        required: true
-        type: choice
-        options: [prepare, status, merge]
       delivery_name:
         description: "Delivery identifier (lowercase letters, digits and hyphens)"
-        required: false
+        required: true
         type: string
       description:
         description: "Delivery purpose (optional)"
-        required: false
-        type: string
-      delivery_pr:
-        description: "Delivery PR number (required for status or merge)"
         required: false
         type: string
 
@@ -29,55 +20,30 @@ permissions:
   pages: write
   id-token: write
 
-concurrency:
-  group: ${{ github.workflow }}-${{ matrix.job-name }}
-  cancel-in-progress: ${{ matrix.job-name == 'deploy' }}
-
 jobs:
-  matrix-dispatch:
-    runs-on: ubuntu-latest
-    outputs:
-      matrix: ${{ steps.set-matrix.outputs.matrix }}
-    steps:
-      - id: set-matrix
-        run: |
-          if [ "${{ github.event_name }}" = workflow_dispatch ]; then
-            echo "matrix={\"job-name\":[\"delivery\"]}" >> $GITHUB_OUTPUT
-          elif [ "${{ github.event_name }}" = push ]; then
-            echo "matrix={\"job-name\":[\"deploy\",\"sync\"]}" >> $GITHUB_OUTPUT
-          fi
-
   delivery:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-delivery
+      cancel-in-progress: false
     defaults:
       run:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      ACTION: ${{ github.event.inputs.action }}
       DELIVERY_NAME: ${{ github.event.inputs.delivery_name }}
       DELIVERY_DESCRIPTION: ${{ github.event.inputs.description }}
-      DELIVERY_PR: ${{ github.event.inputs.delivery_pr }}
     steps:
       - name: Validate inputs
         id: validate
         run: |
           fail() { echo "::error::$1"; exit 1; }
-          
-          [[ "$ACTION" =~ ^(prepare|status|merge)$ ]] || fail "Invalid action."
-          
-          if [ "$ACTION" = prepare ]; then
-            [[ "$DELIVERY_NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#DELIVERY_NAME} -le 80 ]] ||
-              fail "Delivery name must be 1-80 lowercase letters, digits and hyphens."
-            (( ${#DELIVERY_DESCRIPTION} <= 1000 )) || fail "Description must be at most 1000 characters."
-          elif [[ "$ACTION" =~ ^(status|merge)$ ]]; then
-            [[ "$DELIVERY_PR" =~ ^[1-9][0-9]*$ ]] || fail "PR number is required for $ACTION."
-          fi
-          
-          if [ "$ACTION" = prepare ]; then
-            echo "branch=delivery/$DELIVERY_NAME" >> $GITHUB_OUTPUT
-          fi
+          [ "$GITHUB_REF" = refs/heads/main ] || fail "Select main when dispatching this workflow."
+          [[ "$DELIVERY_NAME" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ && ${#DELIVERY_NAME} -le 80 ]] ||
+            fail "Delivery name must be 1-80 lowercase letters, digits and single hyphens."
+          (( ${#DELIVERY_DESCRIPTION} <= 1000 )) || fail "Description must be at most 1000 characters."
+          echo "branch=delivery/$DELIVERY_NAME" >> "$GITHUB_OUTPUT"
 
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,7 +59,6 @@ jobs:
           echo "deploy=$deploy" >> $GITHUB_OUTPUT
 
       - name: Prepare delivery branch
-        if: env.ACTION == 'prepare'
         id: prepare
         env:
           BRANCH: ${{ steps.validate.outputs.branch }}
@@ -101,32 +66,36 @@ jobs:
         run: |
           fail() { echo "::error::$1"; exit 1; }
           
-          # Check if branch exists
-          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" > /dev/null 2>&1; then
+          pulls="$(gh api --paginate --slurp --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=all -f base=deploy -f "head=${GITHUB_REPOSITORY%%/*}:$BRANCH" -f per_page=100 | jq '[.[][]]')"
+          error_file="$RUNNER_TEMP/delivery-ref-error"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" > /dev/null 2>"$error_file"; then
             echo "Branch already exists. Checking for existing PR..." | tee -a $GITHUB_STEP_SUMMARY
-            pulls="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls" \
-              -f state=all -f base=deploy -f "head=${GITHUB_REPOSITORY%%/*}:$BRANCH" -f per_page=100 | jq '[.[][]]')"
             count_open="$(jq '[.[] | select(.state == "open")] | length' <<< "$pulls")"
             if [ "$count_open" = 1 ]; then
               pr_num="$(jq -r '.[] | select(.state == "open") | .number' <<< "$pulls")"
               echo "PR #$pr_num already exists: $(jq -r '.[] | select(.state == "open") | .html_url' <<< "$pulls")" | tee -a $GITHUB_STEP_SUMMARY
               echo "pr_number=$pr_num" >> $GITHUB_OUTPUT
-              echo "created=false" >> $GITHUB_OUTPUT
+              echo "create_pr=false" >> $GITHUB_OUTPUT
               exit 0
-            else
-              fail "Branch exists but no open PR. Inspect and retry with a new identifier."
             fi
+            [ "$count_open" = 0 ] || fail "Multiple open delivery PRs exist. Inspect them before retrying."
+            [ "$(jq length <<< "$pulls")" = 0 ] || fail "A previous delivery PR exists. Use a new delivery identifier."
+            echo "create_pr=true" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          if ! grep -q 'HTTP 404' "$error_file"; then cat "$error_file" >&2; exit 1; fi
+          [ "$(jq length <<< "$pulls")" = 0 ] || fail "A previous delivery PR exists. Use a new delivery identifier."
           
           # Create branch from main
           jq -n --arg ref "refs/heads/$BRANCH" --arg sha "$MAIN_SHA" '{ref:$ref, sha:$sha}' |
             gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" --input - > /dev/null
           
           echo "Created branch $BRANCH from main." | tee -a $GITHUB_STEP_SUMMARY
-          echo "created=true" >> $GITHUB_OUTPUT
+          echo "create_pr=true" >> $GITHUB_OUTPUT
 
       - name: Create delivery PR
-        if: env.ACTION == 'prepare' && steps.prepare.outputs.created == 'true'
+        if: steps.prepare.outputs.create_pr == 'true'
         id: create_pr
         env:
           BRANCH: ${{ steps.validate.outputs.branch }}
@@ -136,7 +105,7 @@ jobs:
           purpose="${DELIVERY_DESCRIPTION:-Deliver approved changes from main to deploy.}"
           body="$(printf 'Delivery **%s** from \`main\` to \`deploy\`.\n<!-- delivery-source:%s delivery-deploy:%s -->\n\nPurpose: %s\n\n%s' \
             "$DELIVERY_NAME" "$MAIN_SHA" "$DEPLOY_SHA" "$purpose" \
-            'Review commits and files. Copilot will be added as reviewer and assignee. After approval and passing checks, this PR will be automatically merged via rebase.')"
+            'Review commits and files. The workflow requests Copilot review and assignment, then enables rebase auto-merge. GitHub enforces the configured required checks and approvals.')"
           
           pull="$(jq -n --arg title "Delivery: $DELIVERY_NAME" --arg head "$BRANCH" --arg body "$body" \
             '{title:$title, head:$head, base:"deploy", body:$body}' |
@@ -147,13 +116,12 @@ jobs:
           echo "pr_number=$pr_num" >> $GITHUB_OUTPUT
 
       - name: Add Copilot as reviewer and assignee
-        if: env.ACTION == 'prepare'
         env:
           PR_NUMBER: ${{ steps.create_pr.outputs.pr_number || steps.prepare.outputs.pr_number }}
         run: |
           if [ -z "$PR_NUMBER" ]; then
-            echo "::warning::No PR number; skipping Copilot assignment."
-            exit 0
+            echo "::error::No delivery PR number was produced."
+            exit 1
           fi
           
           # Request Copilot review
@@ -164,38 +132,26 @@ jobs:
             echo "::warning::Copilot review could not be requested: $(cat "$error_file"). Check repository licensing and quota." | tee -a $GITHUB_STEP_SUMMARY
           fi
           
-          # Add Copilot as assignee (if supported)
-          gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/assignees" \
-            -f assignees='["copilot"]' 2>/dev/null || true
-
-      - name: Check PR status
-        if: env.ACTION == 'status' || env.ACTION == 'merge'
-        env:
-          PR_NUMBER: ${{ env.DELIVERY_PR }}
-        run: |
-          pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
-          state="$(jq -r .state <<< "$pull")"
-          merged="$(jq -r .merged <<< "$pull")"
-          mergeable="$(jq -r .mergeable <<< "$pull")"
-          
-          echo "PR #$PR_NUMBER: $state (merged: $merged, mergeable: $mergeable)" | tee -a $GITHUB_STEP_SUMMARY
-          
-          if [ "$state" != open ] && [ "$merged" != true ]; then
-            echo "::error::PR is closed and not merged."
-            exit 1
-          fi
-          
-          if [ "$state" = open ] && [ "$mergeable" != true ] && [ "$mergeable" != null ]; then
-            echo "::error::PR has conflicts or failed checks."
-            exit 1
+          if assignment="$(echo '{"assignees":["copilot"]}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/assignees" --input - 2>"$error_file")"; then
+            if ! jq -e 'any(.assignees[]; (.login | ascii_downcase) == "copilot")' <<< "$assignment" > /dev/null; then
+              echo "::warning::Copilot was not assigned. Check eligibility and assign it from the PR if supported."
+            fi
+          else
+            echo "::warning::Copilot assignment failed: $(cat "$error_file")"
           fi
 
-      - name: Auto-merge delivery PR
-        if: env.ACTION == 'merge'
+      - name: Enable rebase auto-merge
         env:
-          PR_NUMBER: ${{ env.DELIVERY_PR }}
+          PR_NUMBER: ${{ steps.create_pr.outputs.pr_number || steps.prepare.outputs.pr_number }}
+          BRANCH: ${{ steps.validate.outputs.branch }}
         run: |
           pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
+          if ! jq -e --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" \
+            '.base.ref == "deploy" and .head.ref == $branch and ((.head.repo.full_name // "" | ascii_downcase) == ($repo | ascii_downcase))' <<< "$pull" > /dev/null; then
+            echo "::error::PR #$PR_NUMBER is not the expected delivery PR to deploy."
+            exit 1
+          fi
           
           if [ "$(jq -r .merged <<< "$pull")" = true ]; then
             echo "PR already merged." | tee -a $GITHUB_STEP_SUMMARY
@@ -207,16 +163,16 @@ jobs:
             exit 1
           fi
           
-          # Merge via rebase
-          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --rebase --auto || {
-            echo "::info::Auto-merge scheduled or PR needs manual review. Check required status checks and approvals."
-          }
-          
-          echo "Merge initiated for PR #$PR_NUMBER." | tee -a $GITHUB_STEP_SUMMARY
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --rebase --auto \
+            --match-head-commit "$(jq -r .head.sha <<< "$pull")"
+          echo "Rebase auto-merge requested for PR #$PR_NUMBER. Check the PR for required checks and approvals." | tee -a "$GITHUB_STEP_SUMMARY"
 
   deploy:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-build
+      cancel-in-progress: true
     permissions:
       contents: read
       pages: write
@@ -250,6 +206,9 @@ jobs:
     if: github.event_name == 'push'
     needs: deploy
     runs-on: ubuntu-latest
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     permissions:
       contents: write
       pages: write
@@ -335,6 +294,9 @@ jobs:
   sync:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    concurrency:
+      group: ${{ github.workflow }}-sync
+      cancel-in-progress: false
     defaults:
       run:
         shell: bash
