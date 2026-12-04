@@ -1,13 +1,16 @@
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { clearShareTokenFromUrl } from '../data/share';
-import { entryTextStyle } from '../domain/color';
+import { entryTextStyle, tentativeEntryStyle } from '../domain/color';
 import { MONTH_NAMES, WEEKDAY_SHORT, daysInMonth, eachDay, makeISO, planYearMonths, weekday } from '../domain/date';
 import { planYearRange } from '../domain/calendar';
 import type { ISODate, SharedPlan } from '../domain/types';
 import { createWeekOffCheck, parseWeekOffRules } from '../domain/workingWeek';
 import { Footer } from './Footer';
+import { useTentativeStripes } from './useTentativeStripes';
 
 export function SharedPlanView({ plan }: { plan: SharedPlan }) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  useTentativeStripes(rootRef);
   const range = useMemo(() => planYearRange(plan.year, 1), [plan.year]);
   const months = useMemo(() => planYearMonths(range.start), [range.start]);
   const workingWeek = Array.isArray(plan.workingWeek) && plan.workingWeek.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
@@ -37,7 +40,7 @@ export function SharedPlanView({ plan }: { plan: SharedPlan }) {
   }, [plan, colorByType]);
 
   return (
-    <div className="app app--shared">
+    <div className="app app--shared" ref={rootRef}>
       <header className="shared-header">
         <div>
           <h1>{plan.name}</h1>
@@ -90,10 +93,11 @@ export function SharedPlanView({ plan }: { plan: SharedPlan }) {
                   <div
                     key={iso}
                     role="gridcell"
+                    data-stripe-color={showEntry && info?.tentative ? info.color : undefined}
                     className={`year-grid__cell${isWeekend ? ' is-weekend' : ''}${showEntry ? ' is-entry' : ''}${
                       info?.tentative && showEntry ? ' is-tentative' : ''
                     }`}
-                    style={info && showEntry ? { background: info.color, ...entryTextStyle(info.color) } : undefined}
+                    style={info && showEntry ? info.tentative ? tentativeEntryStyle(info.color) : { background: info.color, ...entryTextStyle(info.color) } : undefined}
                     aria-label={`${WEEKDAY_SHORT[weekday(iso)]} ${iso}${info ? `, ${info.label}` : ''}`}
                     title={`${iso}${info ? ` · ${info.label}` : ''}`}
                   >

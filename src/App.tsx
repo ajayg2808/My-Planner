@@ -26,7 +26,7 @@ type SidePanel = 'balances' | 'opportunities' | 'insights';
 const sidePanels: SidePanel[] = ['balances', 'opportunities', 'insights'];
 
 const UserGuide = lazy(() => import('./components/MarkdownGuide'));
-const TransferDialog = lazy(() => import('./components/TransferDialog').then((module) => ({ default: module.TransferDialog })));
+import { TransferDialog } from './components/TransferDialog';
 
 export function App() {
   const { ready, settings, today, setYear, range, yearEntries, types } = usePlanner();

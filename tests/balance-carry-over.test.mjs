@@ -117,6 +117,48 @@ test('recurring company holidays are included in future balance projections', ()
   assert.equal(project(2028, { entries: [entry('2027-12-01')], holidays }).carryOver, 62);
 });
 
+test('selected regional and custom festivals consume balance once and affect carry-over', () => {
+  const festivalType = { id: 'festival', festivalOnly: true, countsAgainstBalance: true };
+  const festivalConfig = { id: '2026:festival', year: 2026, typeId: 'festival', entitlement: 5, carryOver: 0 };
+  const holiday = (date, extra = {}) => ({ id: date, date, source: 'region', optional: true, selected: true, hidden: false, ...extra });
+  const holidays = [
+    holiday('2026-11-27'),
+    holiday('2026-12-01'),
+    holiday('2026-12-02', { source: 'custom' }),
+    holiday('2026-12-03', { selected: false }),
+    holiday('2026-12-04', { hidden: true }),
+    holiday('2026-12-05'),
+    holiday('2027-01-04'),
+  ];
+  const input = {
+    types: [festivalType], entries: [{ ...entry('2026-12-01'), typeId: 'festival' }],
+    configs: [festivalConfig], calendar: buildCalendar(settings, holidays), settings,
+    today: '2026-11-29', startYear: 2026,
+  };
+  const current = computeProjectedBalances({ ...input, range: planYearRange(2026, 1) }).byType[0];
+  assert.deepEqual([current.taken, current.planned, current.remaining], [1, 2, 2]);
+  const next = computeProjectedBalances({ ...input, range: planYearRange(2027, 1) }).byType[0];
+  assert.deepEqual([next.carryOver, next.planned, next.remaining], [2, 1, 6]);
+});
+
+test('selected regional festivals preserve legacy past-year entitlement', () => {
+  const festivalType = { id: 'festival', festivalOnly: true, countsAgainstBalance: true };
+  const configs = [
+    { id: '2025:festival', year: 2025, typeId: 'festival', entitlement: 5, carryOver: 0 },
+    { id: '2026:festival', year: 2026, typeId: 'festival', entitlement: 2, carryOver: 0 },
+  ];
+  const holiday = { id: 'regional', date: '2025-12-01', source: 'region', optional: true, selected: true, hidden: false };
+  const input = {
+    range: planYearRange(2025, 1), types: [festivalType], entries: [], configs,
+    calendar: buildCalendar(settings, [holiday]), settings, today: '2026-11-29', startYear: 2026,
+    defaultEntitlements: { festival: 5 },
+  };
+  const result = computeProjectedBalances(input).byType[0];
+  assert.deepEqual([result.entitlement, result.taken, result.remaining], [5, 1, 4]);
+  const unselected = computeProjectedBalances({ ...input, calendar: buildCalendar(settings, [{ ...holiday, selected: false }]) }).byType[0];
+  assert.equal(unselected.entitlement, 0);
+});
+
 test('refreshing a region preserves edited dates, names and types across calendar years', async (context) => {
   const { db } = database;
   const edited = { id: 'region:DE:2026-12-25', date: '2027-01-02', name: 'Moved holiday', source: 'region', regionCode: 'DE', hidden: false, optional: true, selected: true, edited: true };
