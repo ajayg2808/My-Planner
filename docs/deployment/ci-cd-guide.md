@@ -11,7 +11,7 @@ In **Actions > CI/CD > Run workflow**, select **main** and enter:
 | `delivery_name` | Yes | Unique identifier, such as `release-001`. At most 80 lowercase letters, digits and single hyphens; no leading or trailing hyphens. |
 | `description` | No | Delivery purpose, at most 1,000 characters. |
 
-There is no action selector or PR-number input. One run prepares the PR, requests Copilot review and assignment, and enables **rebase auto-merge**. Follow review feedback and check results on the PR; no separate status or merge workflow run is needed.
+There is no action selector or PR-number input. One run prepares the PR, requests Copilot review and assignment, and enables **rebase auto-merge** when allowed by the repository. Follow review feedback and check results on the PR.
 
 ```sh
 gh workflow run ci-cd.yml --repo ajayg2808/My-Planner --ref main -f delivery_name=release-001 -f description="Ready for delivery"
@@ -23,7 +23,7 @@ GitHub enforces the repository's configured merge requirements. Enable required 
 
 | Job | Runs when | Purpose |
 | --- | --- | --- |
-| `delivery` | Manual dispatch on `main` | Create or reuse a delivery branch and PR, request Copilot feedback, enable rebase auto-merge. Dispatches on another branch fail validation. |
+| `delivery` | Manual dispatch on `main` | Create or reuse a delivery branch and PR, request Copilot feedback, enable rebase auto-merge if allowed. Dispatches on another branch fail validation. |
 | `deploy` | Push to `deploy` | Build with Node.js 20, use the Pages URL for site metadata, version the service-worker cache, upload the Pages artifact. |
 | `deploy-pages` | The `deploy` build succeeds | Publish the artifact to the `github-pages` environment and create a versioned release. |
 | `sync` | Push to `deploy` | Attempt to bring deploy-only commits back to `main` through a sync PR. Runs independently of the Pages build. |
@@ -32,7 +32,9 @@ GitHub enforces the repository's configured merge requirements. Enable required 
 flowchart TD
     Manual["Run workflow on main"] --> Delivery["delivery: create or reuse PR"]
     Delivery --> Copilot["Request Copilot review and assignment"]
-    Copilot --> Auto["Enable rebase auto-merge"]
+    Copilot --> Allowed{"Repository allows auto-merge?"}
+    Allowed -->|Yes| Auto["Enable rebase auto-merge"]
+    Allowed -->|No| ManualMerge["Review and merge manually, or enable auto-merge and rerun"]
     Auto --> Requirements{"GitHub merge requirements met?"}
     Requirements -->|No| Wait["PR stays open for checks and review"]
     Wait --> Requirements
@@ -66,14 +68,14 @@ flowchart TD
     PR --> Feedback["Request Copilot review and assignment"]
     Reuse --> Feedback
     Feedback --> Verify["Verify PR repository and branches"]
-    Verify --> Auto["Enable rebase auto-merge for the current PR head"]
+    Verify --> Auto["Enable rebase auto-merge if allowed; otherwise leave PR open"]
 ```
 
 - Rerunning the same identifier reuses its open PR; it does not refresh the branch with newer `main` commits. Use a new identifier for a new delivery.
 - An existing branch with no previous PR gets a new PR. A closed or merged delivery identifier must not be reused.
 - Authentication and API failures stop preparation instead of being treated as missing branches.
 - Copilot integration depends on eligibility, access and quota. Review or assignment failures produce warnings; they do not supply human approval or block the auto-merge request.
-- Auto-merge failures fail the delivery job. Resolve the reported issue and rerun with the same identifier.
+- If repository auto-merge is disabled, the job warns and leaves the PR open. Enable **Allow auto-merge** and rerun with the same identifier, or review and merge manually after required checks and approvals. Other auto-merge failures fail the job.
 
 ## Main synchronization
 
@@ -99,7 +101,7 @@ Delivery and sync each allow one running job in their group. Pages/build cancell
 ## Repository setup
 
 1. Keep both `main` and `deploy`. Protect them with required PR reviews and appropriate checks; prevent direct pushes and unintended bypasses. The workflow does not configure branch protection.
-2. Enable **Allow auto-merge** and **Allow rebase merging** under repository settings.
+2. Enable **Allow auto-merge** and **Allow rebase merging** under repository settings for automatic delivery merging. Otherwise, delivery PRs need manual merging.
 3. Configure required checks that actually run on PRs. Do not require the post-merge Pages or sync jobs as pre-merge checks: that would block merging indefinitely.
 4. Allow Actions to create pull requests and permit the token to create `delivery/*` and `sync/*` branches. The workflow requests contents and pull-request write permissions, plus Pages and identity-token permissions for publishing.
 5. Enable Copilot review and assignment where supported. Verify access, quota and the review/assignment result on the PR.

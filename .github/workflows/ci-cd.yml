@@ -105,7 +105,7 @@ jobs:
           purpose="${DELIVERY_DESCRIPTION:-Deliver approved changes from main to deploy.}"
           body="$(printf 'Delivery **%s** from \`main\` to \`deploy\`.\n<!-- delivery-source:%s delivery-deploy:%s -->\n\nPurpose: %s\n\n%s' \
             "$DELIVERY_NAME" "$MAIN_SHA" "$DEPLOY_SHA" "$purpose" \
-            'Review commits and files. The workflow requests Copilot review and assignment, then enables rebase auto-merge. GitHub enforces the configured required checks and approvals.')"
+            'Review commits and files. The workflow requests Copilot review and assignment, then enables rebase auto-merge if allowed by the repository. GitHub enforces the configured required checks and approvals.')"
           
           pull="$(jq -n --arg title "Delivery: $DELIVERY_NAME" --arg head "$BRANCH" --arg body "$body" \
             '{title:$title, head:$head, base:"deploy", body:$body}' |
@@ -162,6 +162,17 @@ jobs:
             echo "::error::PR is not open."
             exit 1
           fi
+
+          auto_merge="$(gh api "repos/$GITHUB_REPOSITORY" --jq .allow_auto_merge)"
+          case "$auto_merge" in
+            false)
+              echo "::warning::Repository auto-merge is disabled. PR #$PR_NUMBER remains open; enable Allow auto-merge and rerun, or review and merge it manually."
+              echo "Auto-merge is disabled. PR #$PR_NUMBER remains open for manual review and merge, or enable Allow auto-merge and rerun." | tee -a "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            true) ;;
+            *) echo "::error::Could not determine whether repository auto-merge is enabled."; exit 1 ;;
+          esac
           
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --rebase --auto \
             --match-head-commit "$(jq -r .head.sha <<< "$pull")"
