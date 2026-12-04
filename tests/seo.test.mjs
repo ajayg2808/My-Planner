@@ -68,8 +68,8 @@ test('deployment URL rejects credentials, queries and fragments', async () => {
 });
 
 test('Pages workflow passes its configured base URL to the build', async () => {
-  const workflow = parse(await readFile(new URL('../.github/workflows/deploy.yml', import.meta.url), 'utf8'));
-  const steps = workflow.jobs.build.steps;
+  const workflow = parse(await readFile(new URL('../.github/workflows/ci-cd.yml', import.meta.url), 'utf8'));
+  const steps = workflow.jobs.deploy.steps;
   const pages = steps.findIndex((step) => step.uses === 'actions/configure-pages@v5');
   const build = steps.findIndex((step) => step.run === 'npm run build');
   assert.ok(pages >= 0 && pages < build);
