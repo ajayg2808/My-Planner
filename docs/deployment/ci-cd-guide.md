@@ -1,6 +1,6 @@
 # CI/CD Workflow Guide
 
-The [CI/CD workflow](../../.github/workflows/ci-cd.yml) prepares deliveries from `main` to `deploy`. Pushes to `deploy` start the Pages build and synchronization back to `main`.
+The [CI/CD workflow](../../.github/workflows/ci-cd.yml) prepares deliveries from `main` to `deploy`. All pushes to `deploy`, including PR merges and direct pushes, start the Pages build and synchronization back to the repository's default branch (normally `main`). The workflow must be present on `deploy` for its push trigger to run.
 
 ## Run a delivery
 
@@ -26,7 +26,7 @@ GitHub enforces the repository's configured merge requirements. Enable required 
 | `delivery` | Manual dispatch on `main` | Create or reuse a delivery branch and PR, request Copilot feedback, enable rebase auto-merge. Dispatches on another branch fail validation. |
 | `deploy` | Push to `deploy` | Build with Node.js 20, use the Pages URL for site metadata, version the service-worker cache, upload the Pages artifact. |
 | `deploy-pages` | The `deploy` build succeeds | Publish the artifact to the `github-pages` environment and create a versioned release. |
-| `sync` | Push to `deploy` | Attempt to bring deploy-only commits back to `main` through a sync PR. Runs independently of the Pages build. |
+| `sync` | Push to `deploy` | Create or reuse a PR from `deploy` to the default branch and request merge auto-merge. Runs independently of the Pages build. |
 
 ```mermaid
 flowchart TD
@@ -77,11 +77,13 @@ flowchart TD
 
 ## Main synchronization
 
-The current sync job compares `main` and `deploy`, attempts to reuse an open sync PR or creates `sync/<timestamp>`, replays commits with cherry-pick, and requests rebase auto-merge into `main`.
+The sync job reads the repository's default branch, compares it with `deploy`, and skips when there are no deploy-only commits or `deploy` is already the default. Otherwise it reuses an open PR for that exact branch pair or creates one directly from `deploy`. Further pushes automatically update the same PR, regardless of its title.
 
-Conflict handling attempts to select the incoming commit's file version with `git checkout --theirs`. This can replace changes made on `main`; inspect the sync PR before approving. The current implementation also has error-handling limitations, so a successful job alone is not proof that every intended commit was synchronized.
+Synchronization uses **merge commits**, not cherry-pick, rebase or squash, so deploy commit ancestry is preserved, including commits introduced by merged PRs. Default-branch-only work is retained. Conflicts are not automatically resolved by replacing files; resolve them through the repository's normal review process. API and auto-merge request errors fail the job instead of silently reporting success.
 
-Rebase and cherry-pick create different commit identities. **Identical HEADs and permanent branch equality are not guaranteed.** `main` may also contain work not yet delivered. Verify the intended changes, not just commit hashes, and investigate missing or unexpected changes before merging.
+Auto-merge remains subject to required checks and approvals. Enable merge commits and auto-merge in repository settings, and ensure the default branch permits merge commits (a linear-history rule is incompatible). A successful request is not proof that the PR has merged. Without merge requirements, an eligible PR may merge immediately. Inspect the PR and confirm the intended deploy changes reach the default branch. The branches need not have identical HEADs because the default branch can contain undelivered work.
+
+PR #6's deploy run contained only build and deploy jobs, so it could not synchronize back. The later CI/CD implementation failed in `Create or find sync PR`; it also replayed commits with error-handling gaps. The current implementation replaces that replay path. Existing legacy `sync/*` PRs are not reused; inspect and close any superseded ones manually.
 
 ## Concurrency
 
@@ -90,7 +92,7 @@ Concurrency is configured per job, not through a matrix:
 | Job | Group | Cancel running work? |
 | --- | --- | --- |
 | `delivery` | Workflow name + `-delivery` | No |
-| `sync` | Workflow name + `-sync` | No |
+| `sync` | `deploy-to-default-sync` | No |
 | `deploy` build | Workflow name + `-build` | Yes |
 | `deploy-pages` | `pages` | Yes |
 
@@ -99,9 +101,9 @@ Delivery and sync each allow one running job in their group. Pages/build cancell
 ## Repository setup
 
 1. Keep both `main` and `deploy`. Protect them with required PR reviews and appropriate checks; prevent direct pushes and unintended bypasses. The workflow does not configure branch protection.
-2. Enable **Allow auto-merge** and **Allow rebase merging** under repository settings.
+2. Enable **Allow auto-merge**, **Allow rebase merging** (delivery), and **Allow merge commits** (sync) under repository settings. The default branch must allow merge commits.
 3. Configure required checks that actually run on PRs. Do not require the post-merge Pages or sync jobs as pre-merge checks: that would block merging indefinitely.
-4. Allow Actions to create pull requests and permit the token to create `delivery/*` and `sync/*` branches. The workflow requests contents and pull-request write permissions, plus Pages and identity-token permissions for publishing.
+4. Allow Actions to create pull requests and permit the token to create `delivery/*` branches. Sync opens its PR directly from `deploy` without creating another branch. The workflow requests contents and pull-request write permissions, plus Pages and identity-token permissions for publishing.
 5. Enable Copilot review and assignment where supported. Verify access, quota and the review/assignment result on the PR.
 6. Configure **Pages > Source: GitHub Actions** and allow `deploy` in the `github-pages` environment. See [Hosting and Deployment](./hosting.md) for site metadata and release-version rules.
 7. Resolve the token/event caveat above before relying on an unattended end-to-end delivery.
