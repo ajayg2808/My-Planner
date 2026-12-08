@@ -81,7 +81,6 @@ export function computeBalances(input: {
   if (festivalType) {
     for (const holiday of calendar.holidays.values()) {
       if (
-        holiday.source !== 'custom' ||
         !holiday.optional ||
         !holiday.selected ||
         holiday.date < range.start ||
@@ -152,7 +151,7 @@ export function computeProjectedBalances(input: {
       const hasEntries = input.entries.some((entry) => entry.typeId === config.typeId && entry.start <= range.end && entry.end >= range.start);
       const type = types.find((candidate) => candidate.id === config.typeId);
       const hasSelectedFestival = type?.festivalOnly && [...input.calendar.holidays.values()].some((holiday) =>
-        holiday.source === 'custom' && holiday.optional && holiday.selected && holiday.date >= range.start && holiday.date <= range.end);
+        holiday.optional && holiday.selected && holiday.date >= range.start && holiday.date <= range.end);
       if (config.year === range.year && defaultEntitlement > 0 && config.entitlement === defaultEntitlement &&
         !config.entitlementOverride && config.carryOver === 0 && !hasEntries && !hasSelectedFestival &&
         currentByType.get(config.typeId)?.entitlement !== config.entitlement) {
