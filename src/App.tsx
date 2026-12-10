@@ -122,6 +122,7 @@ export function App({ calendarSwitcher }: { calendarSwitcher?: ReactNode }) {
   return (
     <div className="app">
       <TopBar
+        calendarSwitcher={calendarSwitcher}
         view={view}
         onViewChange={(nextView) => {
           setHighlight(null);
@@ -156,7 +157,6 @@ export function App({ calendarSwitcher }: { calendarSwitcher?: ReactNode }) {
 
       <main className="layout">
         <section className="layout__main" aria-label="Plan">
-          {calendarSwitcher}
           {view === 'grid' && (
             <div ref={gridRef} className="print-area">
               <Legend />

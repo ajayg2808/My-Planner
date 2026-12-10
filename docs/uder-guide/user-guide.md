@@ -132,7 +132,7 @@ For a backup import, **Merge** updates matching records and retains other record
 
 Under **Share**, enter a plan name. The link opens a read-only snapshot of the displayed plan year named, for example, **Alex's Summer plans**. Detailed snapshots show the same month blocks, calendar colors, categories, holidays and bookings, including notes, destinations and half days. Uncheck **Include calendar details** to share only availability. Anyone with the link can read it; neither option includes leave balances.
 
-When someone sends you a link, choose **Add to my planner** to keep their snapshot on this device. Use **Calendar** to switch between **My calendar** and saved calendars from teammates, partners or friends. Nothing is merged into your own entries. **Remove calendar** removes only your saved copy. Edits do not sync; ask for a new link when the sender's plan changes.
+When someone sends you a link, choose **Add to my planner** to keep their snapshot on this device. Use **Calendar** in the top bar to switch between **My calendar** and saved calendars from teammates, partners or friends. When there is not enough room in the top bar, **Calendar** is the first control to move into **More actions**; it returns to the top bar as soon as space allows. Nothing is merged into your own entries. **Remove calendar** removes only your saved copy. Edits do not sync; ask for a new link when the sender's plan changes.
 
 ![Share tab with the plan name, detail option, and Create link button](./share.png)
 

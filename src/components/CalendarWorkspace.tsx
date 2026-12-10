@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
 import { App } from '../App';
 import { db } from '../data/db';
@@ -7,6 +7,7 @@ import { decodeSharedPlan, sharedPlanName } from '../data/share';
 import { PlannerProvider } from '../state/PlannerProvider';
 import { useToast } from '../state/toast';
 import { SharedPlanView } from './SharedPlanView';
+import { CalendarSlot, TopBarOverflow } from './TopBar';
 
 export function CalendarWorkspace() {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -74,11 +75,43 @@ export function CalendarWorkspace() {
     <main className="panel"><h1>My Planner</h1><p role="alert">This calendar link is invalid or the saved calendar is no longer on this device.</p>
       <button className="button" onClick={() => navigate('')}>Open my calendar</button></main>
   );
-  if (plan) return <SharedPlanView plan={plan} controls={<div className="button-row">
-    {switcher}
+  if (plan) return <SharedPlanView plan={plan} controls={<SharedControls switcher={switcher}>
     {incoming && !matchingSaved && <button className="button button--primary" disabled={busy || !team} onClick={() => void save()}>Add to my planner</button>}
     {incoming && matchingSaved && <button className="button" onClick={() => navigate(matchingSaved.id)}>Open saved calendar</button>}
-    {saved && <button className="button" disabled={busy} onClick={() => void remove()}>Remove calendar</button>}
-  </div>} />;
+    {saved && <button className="button button--danger-outline" disabled={busy} onClick={() => void remove()}>Remove calendar</button>}
+  </SharedControls>} />;
   return <PlannerProvider><App calendarSwitcher={team?.length ? switcher : undefined} /></PlannerProvider>;
+}
+
+function SharedControls({ switcher, children }: { switcher: ReactNode; children: ReactNode }) {
+  const [fits, setFits] = useState(true);
+  const rowRef = useRef<HTMLDivElement>(null);
+  const slotRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const row = rowRef.current;
+    const slot = slotRef.current;
+    const header = row?.parentElement;
+    if (!row || !slot || !header) return;
+    const visible = (element: Element) => getComputedStyle(element).display !== 'none';
+    const width = (elements: Element[]) => elements.reduce((sum, element) => sum + element.getBoundingClientRect().width, 0);
+    const update = () => {
+      const headerStyle = getComputedStyle(header);
+      const headerItems = [...header.children].filter(child => child !== row && visible(child));
+      const rowItems = [...row.children].filter(child => child !== slot && !child.classList.contains('topbar__overflow') && visible(child));
+      const required = parseFloat(headerStyle.paddingLeft) + parseFloat(headerStyle.paddingRight) +
+        width(headerItems) + parseFloat(headerStyle.columnGap || '0') * headerItems.length +
+        width(rowItems) + parseFloat(getComputedStyle(row).columnGap || '0') * rowItems.length + slot.getBoundingClientRect().width;
+      setFits(header.clientWidth >= required);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(header);
+    observer.observe(slot);
+    update();
+    return () => observer.disconnect();
+  });
+  return <div className="button-row" ref={rowRef}>
+    <CalendarSlot fits={fits} slotRef={slotRef}>{switcher}</CalendarSlot>
+    {children}
+    {!fits && <TopBarOverflow calendarSwitcher={switcher} />}
+  </div>;
 }

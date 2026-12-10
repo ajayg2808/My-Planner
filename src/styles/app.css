@@ -243,6 +243,12 @@ code {
   filter: brightness(0.92);
 }
 
+.button--danger-outline,
+.button--danger-outline:hover {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 [data-theme='dark'] .button--danger {
   color: #1b1111;
 }
@@ -2271,12 +2277,6 @@ textarea {
   align-self: center;
 }
 
-.holiday-form__cancel,
-.holiday-form__cancel:hover {
-  border-color: var(--danger);
-  color: var(--danger);
-}
-
 .dialog-tools__label {
   font-size: 0.78rem;
   color: var(--text-muted);
@@ -2767,6 +2767,20 @@ textarea {
   font-size: 0.8rem;
 }
 
+.calendar-slot {
+  display: inline-flex;
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.calendar-slot--collapsed {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .calendar-switcher {
   display: inline-flex;
   align-items: center;
@@ -2777,14 +2791,40 @@ textarea {
 .calendar-switcher select {
   min-width: 0;
   max-width: min(60vw, 22rem);
+  font-weight: bold;
 }
 
-.layout__main > .calendar-switcher {
-  margin-bottom: 12px;
+.topbar__actions > .calendar-slot select {
+  max-width: 14rem;
+}
+
+.topbar__overflow--calendar {
+  display: block;
+}
+
+.topbar__overflow-panel .calendar-switcher {
+  min-width: 0;
+}
+
+.topbar__overflow-panel .calendar-switcher select {
+  flex: 1;
 }
 
 .app--shared .panel {
   overflow-wrap: anywhere;
+}
+
+.shared-entries {
+  margin-top: 16px;
+}
+
+.shared-entries > summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.shared-entries[open] > summary {
+  margin-bottom: 10px;
 }
 
 /* ---------- Toasts ---------- */
@@ -2827,6 +2867,12 @@ textarea {
 }
 
 /* ---------- Responsive ---------- */
+
+@media (min-width: 1300px) {
+  .topbar__overflow-panel > :not(.calendar-switcher) {
+    display: none;
+  }
+}
 
 @media (max-width: 1299px) {
   .topbar {
