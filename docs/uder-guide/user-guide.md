@@ -130,7 +130,9 @@ Full backup CSV files use section, record, path, type, and value columns. Entry 
 
 For a backup import, **Merge** updates matching records and retains other records. Turning Merge off replaces the existing planner data. Review the file and warning before importing.
 
-**Share** creates a read-only link containing the plan snapshot. Anyone with the link can view it. You can choose whether to include category names and notes or share availability only.
+Under **Share**, enter a plan name. The link opens a read-only snapshot of the displayed plan year named, for example, **Alex's Summer plans**. Detailed snapshots show the same month blocks, calendar colors, categories, holidays and bookings, including notes, destinations and half days. Uncheck **Include calendar details** to share only availability. Anyone with the link can read it; neither option includes leave balances.
+
+When someone sends you a link, choose **Add to my planner** to keep their snapshot on this device. Use **Calendar** to switch between **My calendar** and saved calendars from teammates, partners or friends. Nothing is merged into your own entries. **Remove calendar** removes only your saved copy. Edits do not sync; ask for a new link when the sender's plan changes.
 
 ![Share tab with the plan name, detail option, and Create link button](./share.png)
 

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { BalancesPanel } from './components/BalancesPanel';
 import { BalanceManagementDialog } from './components/BalanceManagementDialog';
 import { EntryDialog } from './components/EntryDialog';
@@ -28,7 +28,7 @@ const sidePanels: SidePanel[] = ['balances', 'opportunities', 'insights'];
 const UserGuide = lazy(() => import('./components/MarkdownGuide'));
 import { TransferDialog } from './components/TransferDialog';
 
-export function App() {
+export function App({ calendarSwitcher }: { calendarSwitcher?: ReactNode }) {
   const { ready, settings, today, setYear, range, yearEntries, types } = usePlanner();
   const { notify } = useToast();
 
@@ -156,6 +156,7 @@ export function App() {
 
       <main className="layout">
         <section className="layout__main" aria-label="Plan">
+          {calendarSwitcher}
           {view === 'grid' && (
             <div ref={gridRef} className="print-area">
               <Legend />
@@ -299,7 +300,7 @@ export function App() {
       )}
       {dialog === 'transfer' && (
         <Suspense fallback={<Modal title="Import/ Export" onClose={() => setDialog(null)}><p role="status">Loading...</p></Modal>}>
-          <TransferDialog onClose={() => setDialog(null)} gridRef={gridRef} />
+          <TransferDialog onClose={() => setDialog(null)} gridRef={gridRef} showBridges={showBridges} />
         </Suspense>
       )}
     </div>

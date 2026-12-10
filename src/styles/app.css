@@ -1274,11 +1274,6 @@ textarea {
   color: var(--accent);
 }
 
-.year-grid__marker--entry {
-  bottom: 1px;
-  left: 2px;
-}
-
 .year-grid__hint {
   margin-top: 10px;
   font-size: 0.78rem;
@@ -2772,8 +2767,24 @@ textarea {
   font-size: 0.8rem;
 }
 
-.app--shared .year-grid-wrapper {
-  margin: 16px;
+.calendar-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.calendar-switcher select {
+  min-width: 0;
+  max-width: min(60vw, 22rem);
+}
+
+.layout__main > .calendar-switcher {
+  margin-bottom: 12px;
+}
+
+.app--shared .panel {
+  overflow-wrap: anywhere;
 }
 
 /* ---------- Toasts ---------- */

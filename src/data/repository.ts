@@ -626,9 +626,9 @@ export async function deleteType(id: string): Promise<void> {
   });
 }
 
-export async function addTeamMember(name: string, color: string, plan: SharedPlan): Promise<void> {
+export async function addTeamMember(name: string, color: string, plan: SharedPlan): Promise<string> {
   const member: TeamMember = { id: createId(), name, color, plan, importedAt: Date.now() };
-  await db.team.put(member);
+  return db.team.put(member);
 }
 
 export async function removeTeamMember(id: string): Promise<void> {

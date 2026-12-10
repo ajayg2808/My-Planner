@@ -12,7 +12,7 @@ export interface PlannerCalendar {
   isWorkingDay(iso: ISODate): boolean;
 }
 
-export function buildCalendar(settings: Settings, holidays: Holiday[]): PlannerCalendar {
+export function buildCalendar(settings: Pick<Settings, 'workingWeek' | 'weekOffRules'>, holidays: Holiday[]): PlannerCalendar {
   const workingWeek = new Set(settings.workingWeek);
   const map = new Map<ISODate, Holiday>();
   for (const holiday of holidays) {
