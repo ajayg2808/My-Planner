@@ -48,7 +48,7 @@ flowchart TD
     Sync --> Review["Inspect sync PR and satisfy merge requirements"]
 ```
 
-**Event caveat and `DELIVERY_TOKEN`:** a normal PR merge updates `deploy` and produces a push event, so a separate PR-closed trigger is unnecessary. However, `GITHUB_TOKEN` cannot create or merge changes to `.github/workflows/*`, and merges it performs do not trigger the `deploy` push run. Add a repository secret named `DELIVERY_TOKEN` (fine-grained PAT or GitHub App token with **Contents**, **Pull requests** and **Workflows** write access); the delivery and sync jobs use it when present. Without it, delivery fails early when the change set includes workflow files. Always verify that the expected run actually started.
+**Event caveat and `DELIVERY_TOKEN`:** a normal PR merge updates `deploy` and produces a push event, so a separate PR-closed trigger is unnecessary. However, `GITHUB_TOKEN` cannot create or merge changes to `.github/workflows/*`, and merges it performs do not trigger the `deploy` push run. Add a repository secret named `DELIVERY_TOKEN` (fine-grained PAT or GitHub App token with **Contents**, **Pull requests** and **Workflows** write access); the delivery and sync jobs use it when present. Without it, a delivery that includes workflow files still creates its PR, but auto-merge is skipped with a warning; merge that PR manually. Always verify that the expected run actually started.
 
 ## Delivery branch and PR handling
 

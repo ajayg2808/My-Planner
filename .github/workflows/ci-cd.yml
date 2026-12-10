@@ -101,8 +101,8 @@ jobs:
           workflows="$(gh api "repos/$GITHUB_REPOSITORY/compare/$deploy...$main" \
             --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | length')"
           if [ "$workflows" != 0 ] && [ "$HAS_DELIVERY_TOKEN" != true ]; then
-            echo "::error::This delivery changes workflow files, which GITHUB_TOKEN cannot merge. Add a DELIVERY_TOKEN secret with Contents, Pull requests and Workflows write access."
-            exit 1
+            echo "::warning::This delivery changes workflow files, which GITHUB_TOKEN cannot merge. Auto-merge will be skipped; merge the PR manually, or add a DELIVERY_TOKEN secret with Contents, Pull requests and Workflows write access."
+            echo "manual_merge=true" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Prepare delivery branch
@@ -217,6 +217,7 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.create_pr.outputs.pr_number || steps.prepare.outputs.pr_number }}
           BRANCH: ${{ steps.validate.outputs.branch }}
+          MANUAL_MERGE: ${{ steps.branches.outputs.manual_merge }}
         run: |
           pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
           if ! jq -e --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" \
@@ -233,6 +234,11 @@ jobs:
           if [ "$(jq -r .state <<< "$pull")" != open ]; then
             echo "::error::PR is not open."
             exit 1
+          fi
+
+          if [ "$MANUAL_MERGE" = true ]; then
+            echo "Auto-merge skipped: PR #$PR_NUMBER changes workflow files and no DELIVERY_TOKEN is set. Merge it manually after checks and approvals: $(jq -r .html_url <<< "$pull")" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --rebase --auto \
