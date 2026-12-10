@@ -27,6 +27,7 @@ GitHub enforces the repository's configured merge requirements. Enable required 
 | `deploy` | Push to `deploy` | Build with Node.js 20, use the Pages URL for site metadata, version the service-worker cache, upload the Pages artifact. |
 | `deploy-pages` | The `deploy` build succeeds | Publish the artifact to the `github-pages` environment and create a versioned release. |
 | `sync` | Push to `deploy` | Create or reuse a PR from `deploy` to the default branch and request merge auto-merge. Runs independently of the Pages build. |
+| `cleanup-branch` | A PR is merged | Delete the PR's head branch unless it is `main`, `deploy` or the default branch, comes from a fork, or is still used by another open PR. |
 
 ```mermaid
 flowchart TD
@@ -47,22 +48,23 @@ flowchart TD
     Sync --> Review["Inspect sync PR and satisfy merge requirements"]
 ```
 
-**Event caveat:** a normal PR merge updates `deploy` and produces a push event, so a separate PR-closed trigger is unnecessary. However, changes made using `GITHUB_TOKEN` generally do not trigger another workflow. This workflow uses that token: a bot-created PR or merge is not a guarantee that downstream checks, deployment or sync will start. A fully automatic event chain requires suitable GitHub App or personal-access-token authentication and corresponding workflow configuration. A maintainer's normal merge can trigger the push workflow. Always verify that the expected run actually started.
+**Event caveat and `DELIVERY_TOKEN`:** a normal PR merge updates `deploy` and produces a push event, so a separate PR-closed trigger is unnecessary. However, `GITHUB_TOKEN` cannot create or merge changes to `.github/workflows/*`, and merges it performs do not trigger the `deploy` push run. Add a repository secret named `DELIVERY_TOKEN` (fine-grained PAT or GitHub App token with **Contents**, **Pull requests** and **Workflows** write access); the delivery and sync jobs use it when present. Without it, delivery fails early when the change set includes workflow files. Always verify that the expected run actually started.
 
 ## Delivery branch and PR handling
 
 ```mermaid
 flowchart TD
     Start["Validate inputs and verify main and deploy"] --> Exists{"Delivery branch exists?"}
-    Exists -->|No| History{"Previous PR uses this identifier?"}
-    History -->|Yes| Stop["Stop: inspect or choose a new identifier"]
-    History -->|No| Create["Create delivery/name from latest main"]
+    Exists -->|No| Create["Create delivery/name from latest main"]
     Create --> PR["Create PR to deploy"]
     Exists -->|Yes| Open{"Exactly one open delivery PR?"}
     Open -->|Yes| Reuse["Reuse PR without changing its branch"]
-    Open -->|No| None{"No previous PRs?"}
-    None -->|Yes| PR
-    None -->|No| Stop
+    Open -->|No| Ahead{"Branch has its own commits?"}
+    Ahead -->|No| FF["Fast-forward branch to latest main"]
+    Ahead -->|Yes| MergeMain["Merge latest main into branch"]
+    MergeMain -->|Conflict| Stop["Stop: resolve conflicts and rerun"]
+    FF --> PR
+    MergeMain --> PR
     PR --> Feedback["Request Copilot review and assignment"]
     Reuse --> Feedback
     Feedback --> Verify["Verify PR repository and branches"]
@@ -70,7 +72,13 @@ flowchart TD
 ```
 
 - Rerunning the same identifier reuses its open PR; it does not refresh the branch with newer `main` commits. Use a new identifier for a new delivery.
-- An existing branch with no previous PR gets a new PR. A closed or merged delivery identifier must not be reused.
+- An existing branch with no open PR is brought up to date before a new PR is created:
+  - No commits of its own: fast-forwarded to latest `main`.
+  - Left over from merged PR(s) only: reset to latest `main`, since its commits were already delivered. The run summary records the previous head SHA for recovery.
+  - Otherwise (no PR, or a closed unmerged PR): latest `main` is merged into it and its commits are kept. Merge conflicts stop the run; resolve them on the branch and rerun.
+
+  The run then verifies the branch is not behind `main`. An identifier from a closed or merged PR can be reused this way, or after its branch is deleted.
+- Every change on `main` is delivered: source, docs, tests, workflows and other files. There are no path filters.
 - Authentication and API failures stop preparation instead of being treated as missing branches.
 - Copilot integration depends on eligibility, access and quota. Review or assignment failures produce warnings; they do not supply human approval or block the auto-merge request.
 - Auto-merge failures fail the delivery job. Resolve the reported issue and rerun with the same identifier.
@@ -106,7 +114,7 @@ Delivery and sync each allow one running job in their group. Pages/build cancell
 4. Allow Actions to create pull requests and permit the token to create `delivery/*` branches. Sync opens its PR directly from `deploy` without creating another branch. The workflow requests contents and pull-request write permissions, plus Pages and identity-token permissions for publishing.
 5. Enable Copilot review and assignment where supported. Verify access, quota and the review/assignment result on the PR.
 6. Configure **Pages > Source: GitHub Actions** and allow `deploy` in the `github-pages` environment. See [Hosting and Deployment](./hosting.md) for site metadata and release-version rules.
-7. Resolve the token/event caveat above before relying on an unattended end-to-end delivery.
+7. Add the `DELIVERY_TOKEN` secret described above before relying on an unattended end-to-end delivery or delivering workflow changes.
 
 ## Verify a delivery
 
