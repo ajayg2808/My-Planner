@@ -3,7 +3,6 @@ import { sharedPlanName } from '../data/share';
 import { buildCalendar, planYearRange } from '../domain/calendar';
 import { todayISO } from '../domain/date';
 import { entryDayMap } from '../domain/entries';
-import { parseLeaveLabels } from '../domain/leaveLabels';
 import type { SharedPlan } from '../domain/types';
 import { parseWeekOffRules } from '../domain/workingWeek';
 import { Footer } from './Footer';
@@ -46,27 +45,26 @@ export function SharedPlanView({ plan, controls }: { plan: SharedPlan; controls?
           <Legend />
           <MonthCalendar range={range} today={today} calendar={calendar} typeById={typeById} entryDays={entryDays}
             gridRef={gridRef} firstDayOfWeek={plan.firstDayOfWeek ?? 1} bridgeDays={bridgeDays} legacyWeekendEntries={!workingWeek} />
+          <details className="panel shared-entries">
+            <summary>Entries ({plan.entries.length})</summary>
+            {plan.entries.length === 0 ? <p>No entries shared.</p> : <ul className="entry-list">
+              {plan.entries.map((entry, index) => <li key={index}>
+                <strong>{typeById.get(entry.typeId)?.name ?? 'Away'}</strong> · {entry.start}{entry.end !== entry.start && ` – ${entry.end}`}
+                <div>{entry.status}{(entry.halfDayStart || entry.halfDayEnd) && ' · half day'}</div>
+                {entry.destination && <div>{entry.destination}</div>}
+                {entry.note && <div>{entry.note}</div>}
+              </li>)}
+            </ul>}
+          </details>
         </section>
-        <aside className="panel" aria-label="Shared calendar details">
+        <aside className="panel" aria-label="Shared calendar categories">
           <h3>{plan.detailed ? 'Leave categories' : 'Availability'}</h3>
           <ul className="type-breakdown">
             {plan.types.map(type => <li key={type.id}>
               <span className="swatch" style={{ backgroundColor: type.color }} aria-hidden="true" />
               <span>{type.name}</span>
-              {parseLeaveLabels(type.leaveLabel).map(label =>
-                <span key={label} className={`tag balance__label balance__label--${label.toLowerCase() === 'paid' ? 'paid' : label.toLowerCase() === 'unpaid' ? 'unpaid' : 'custom'}`}
-                  style={{ color: type.leaveLabelColors?.[label] }}>{label}</span>)}
             </li>)}
           </ul>
-          <h3>Entries</h3>
-          {plan.entries.length === 0 ? <p>No entries shared.</p> : <ul className="entry-list">
-            {plan.entries.map((entry, index) => <li key={index}>
-              <strong>{typeById.get(entry.typeId)?.name ?? 'Away'}</strong> · {entry.start}{entry.end !== entry.start && ` – ${entry.end}`}
-              <div>{entry.status}{(entry.halfDayStart || entry.halfDayEnd) && ' · half day'}</div>
-              {entry.destination && <div>{entry.destination}</div>}
-              {entry.note && <div>{entry.note}</div>}
-            </li>)}
-          </ul>}
         </aside>
       </main>
       <Footer />

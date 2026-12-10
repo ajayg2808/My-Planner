@@ -142,6 +142,11 @@ test('shared plans retain weekend colors when an entry spans them', () => {
     assert.match(cell(date), /background:linear-gradient\([\d.]+deg, #123456 0%/);
     assert.match(cell(date), /#123456 [\d.]+% 100%\)/);
   }
+  const [main, aside] = html.split('<aside');
+  assert.match(main, /<details class="panel shared-entries"><summary>Entries \(1\)<\/summary>/);
+  assert.ok(main.lastIndexOf('role="grid"') < main.indexOf('shared-entries'));
+  assert.match(aside, /Leave/);
+  assert.doesNotMatch(aside, /tentative|2026-01-02/);
 });
 
 test('shared plans respect custom working days and preserve legacy link behavior', () => {
