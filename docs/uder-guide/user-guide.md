@@ -13,6 +13,8 @@ On first use, enter a display name, choose a holiday region and plan-year start,
 3. Select dates on the year calendar or choose **New entry**. Choose a leave type and status, then save the entry.
 4. Open **Opportunities** to explore suggested time off, or **Insights** to review your year.
 
+On wide screens, the side panel scrolls independently. Once it reaches the top or bottom, continuing to scroll in that direction scrolls the page.
+
 ## Calendar and entries
 
 Use **Year** for the calendar or **List** to find and edit entries. Select a day or drag across a range to open the entry editor. Double-click an existing entry to edit it.
@@ -105,6 +107,12 @@ New display names can contain up to 12 characters. Longer names from older backu
 **Plan year** is the 12-month period used for balances and quarterly summaries. Change its start month in Settings; use the arrows in the toolbar to switch years.
 
 Insights summarizes booked days, remaining balances, the longest break, upcoming leave, and distribution by category, month, and quarter.
+
+Next to **By type**, choose a month to see each category's working days and entry count for that month. A booking that spans two months appears in both, but only its days in the selected month count. **All** (the default) shows the full displayed plan year.
+
+For **Festival Holiday**, each festival marked **Take off** counts as one leave day if you would normally work that day. A festival on a scheduled day off does not add a leave day.
+
+**Distribution by month** shows leave days charged to tracked balances. A booking spanning two months contributes to each month separately. Half days count as 0.5, and tentative leave counts only when the corresponding balance setting is enabled.
 
 ![Insights panel showing booked days, remaining balance, category totals, and monthly and quarterly distribution](./insights.png)
 

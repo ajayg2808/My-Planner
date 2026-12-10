@@ -564,10 +564,18 @@ textarea {
 }
 
 .swatch--bridge,
-.swatch--tentative,
-.swatch--half {
+.swatch--tentative {
   background: transparent;
   border-style: dashed;
+}
+
+.swatch--tentative {
+  border-color: var(--text-muted);
+  background: repeating-linear-gradient(135deg, var(--accent) 0 2px, var(--bg-elevated) 2px 4px);
+}
+
+.swatch--half {
+  background: linear-gradient(135deg, transparent 50%, var(--bg-sunken) 50%), var(--accent);
 }
 
 /* ---------- App shell ---------- */
@@ -978,7 +986,6 @@ textarea {
   .summary-panel {
     min-height: 0;
     overflow-y: auto;
-    overscroll-behavior: contain;
   }
 }
 

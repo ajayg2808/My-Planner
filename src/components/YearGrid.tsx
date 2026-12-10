@@ -302,9 +302,9 @@ export function YearGrid({
                       ◆
                     </span>
                   )}
-                  {showEntry && (
+                  {showEntry && (half || tentative) && (
                     <span className="year-grid__marker year-grid__marker--entry" aria-hidden="true">
-                      {half ? '◧' : tentative ? '◌' : '●'}
+                      {half ? '◧' : '◌'}
                     </span>
                   )}
                 </div>

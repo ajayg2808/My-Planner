@@ -1,4 +1,4 @@
-import { planYearOf, planYearRange, type PlannerCalendar } from './calendar';
+import { festivalLeaveDates, planYearOf, planYearRange, type PlannerCalendar } from './calendar';
 import { eachDay, maxISO, minISO } from './date';
 import type { BalanceConfig, DayType, Entry, ISODate, PlanYearRange, Settings } from './types';
 
@@ -20,6 +20,7 @@ export interface TypeBalance {
 
 export interface BalanceSummary {
   byType: TypeBalance[];
+  deductionsByMonth: Map<string, number>;
   totalEntitlement: number;
   totalUsed: number;
   totalRemaining: number;
@@ -30,26 +31,6 @@ interface DayTally {
   taken: number;
   planned: number;
   tentative: number;
-}
-
-function tallyEntry(entry: Entry, calendar: PlannerCalendar, range: PlanYearRange, today: ISODate): DayTally {
-  const tally: DayTally = { taken: 0, planned: 0, tentative: 0 };
-  const start = maxISO(entry.start, range.start);
-  const end = minISO(entry.end, range.end);
-  if (start > end) return tally;
-
-  for (const day of eachDay(start, end)) {
-    if (!calendar.isWorkingDay(day)) continue;
-    let value = 1;
-    if (entry.halfDayStart && day === entry.start) value -= 0.5;
-    if (entry.halfDayEnd && day === entry.end) value -= 0.5;
-    if (value <= 0) continue;
-
-    if (entry.status === 'tentative') tally.tentative += value;
-    else if (day < today) tally.taken += value;
-    else tally.planned += value;
-  }
-  return tally;
 }
 
 export function computeBalances(input: {
@@ -65,34 +46,37 @@ export function computeBalances(input: {
   const configByType = new Map(configs.filter((c) => c.year === range.year).map((c) => [c.typeId, c]));
   const tallies = new Map<string, DayTally>();
   const typeById = new Map(types.map((type) => [type.id, type]));
+  const deductionsByMonth = new Map<string, number>();
+
+  function recordDays(type: DayType, day: ISODate, status: Entry['status'], days: number) {
+    const tally = tallies.get(type.id) ?? { taken: 0, planned: 0, tentative: 0 };
+    if (status === 'tentative') tally.tentative += days;
+    else if (day < today) tally.taken += days;
+    else tally.planned += days;
+    tallies.set(type.id, tally);
+
+    if (type.countsAgainstBalance && (status === 'confirmed' || settings.countTentativeAgainstBalance)) {
+      const month = day.slice(0, 7);
+      deductionsByMonth.set(month, (deductionsByMonth.get(month) ?? 0) + days);
+    }
+  }
 
   for (const entry of entries) {
-    if (typeById.get(entry.typeId)?.festivalOnly) continue;
-    const tally = tallyEntry(entry, calendar, range, today);
-    if (!tally.taken && !tally.planned && !tally.tentative) continue;
-    const current = tallies.get(entry.typeId) ?? { taken: 0, planned: 0, tentative: 0 };
-    current.taken += tally.taken;
-    current.planned += tally.planned;
-    current.tentative += tally.tentative;
-    tallies.set(entry.typeId, current);
+    const type = typeById.get(entry.typeId);
+    if (!type || type.festivalOnly) continue;
+    for (const day of eachDay(maxISO(entry.start, range.start), minISO(entry.end, range.end))) {
+      if (!calendar.isWorkingDay(day)) continue;
+      let days = 1;
+      if (entry.halfDayStart && day === entry.start) days -= 0.5;
+      if (entry.halfDayEnd && day === entry.end) days -= 0.5;
+      if (days > 0) recordDays(type, day, entry.status, days);
+    }
   }
 
   const festivalType = types.find((type) => type.festivalOnly);
   if (festivalType) {
-    for (const holiday of calendar.holidays.values()) {
-      if (
-        !holiday.optional ||
-        !holiday.selected ||
-        holiday.date < range.start ||
-        holiday.date > range.end ||
-        calendar.isWeekend(holiday.date)
-      ) {
-        continue;
-      }
-      const current = tallies.get(festivalType.id) ?? { taken: 0, planned: 0, tentative: 0 };
-      if (holiday.date < today) current.taken += 1;
-      else current.planned += 1;
-      tallies.set(festivalType.id, current);
+    for (const day of festivalLeaveDates(calendar, range)) {
+      recordDays(festivalType, day, 'confirmed', 1);
     }
   }
 
@@ -123,6 +107,7 @@ export function computeBalances(input: {
   const tracked = byType.filter((b) => b.tracked);
   return {
     byType,
+    deductionsByMonth,
     totalEntitlement: tracked.reduce((sum, b) => sum + b.total, 0),
     totalUsed: tracked.reduce((sum, b) => sum + b.taken + b.planned, 0),
     totalRemaining: tracked.reduce((sum, b) => sum + b.remaining, 0),

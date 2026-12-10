@@ -46,6 +46,14 @@ export function buildCalendar(settings: Settings, holidays: Holiday[]): PlannerC
   };
 }
 
+export function* festivalLeaveDates(calendar: PlannerCalendar, range: Pick<PlanYearRange, 'start' | 'end'>) {
+  for (const holiday of calendar.holidays.values()) {
+    if (holiday.optional && holiday.selected && holiday.date >= range.start && holiday.date <= range.end && !calendar.isWeekend(holiday.date)) {
+      yield holiday.date;
+    }
+  }
+}
+
 /** Plan year `year` runs from its start month for 12 months (FR-9 fiscal start). */
 export function planYearRange(year: number, startMonth: number): PlanYearRange {
   const start = makeISO(year, startMonth, 1);

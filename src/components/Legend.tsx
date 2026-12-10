@@ -48,21 +48,11 @@ export function Legend() {
           Bridge Day
         </li>
         <li>
-          <span className="swatch swatch--marker" aria-hidden="true">
-            ●
-          </span>
-          Confirmed
-        </li>
-        <li>
-          <span className="swatch swatch--tentative" aria-hidden="true">
-            ◌
-          </span>
+          <span className="swatch swatch--tentative" aria-hidden="true" />
           Tentative
         </li>
         <li>
-          <span className="swatch swatch--half" aria-hidden="true">
-            ◧
-          </span>
+          <span className="swatch swatch--half" aria-hidden="true" />
           Half day
         </li>
         <li>
