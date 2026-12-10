@@ -106,11 +106,17 @@ test('planner branding still shows the remaining days', () => {
   assert.match(html, /33 days remaining/);
 });
 
-test('shared plans include the project footer', () => {
+test('shared plans use the planner brand and read-only month blocks for the shared plan year', () => {
   const html = renderToStaticMarkup(createElement(SharedPlanView, {
-    plan: { name: 'Example', year: 2026, detailed: false, types: [], entries: [] },
+    plan: { owner: 'Alex', name: 'Example', year: 2026, planYearStartMonth: 4, detailed: false, types: [], entries: [] },
   }));
   assert.match(html, /Created by/);
+  assert.match(html, /<h1>My Planner<\/h1>/);
+  assert.match(html, /Alex&#x27;s Example/);
+  assert.equal((html.match(/role="grid" aria-readonly="true"/g) ?? []).length, 12);
+  assert.match(html, /aria-label="April 2026"/);
+  assert.match(html, /aria-label="March 2027"/);
+  assert.doesNotMatch(html, /Drag across days|New entry|Balance remaining/);
   assert.match(html, /href="https:\/\/github\.com\/ajayg2808"/);
   assert.match(html, /href="https:\/\/github\.com\/ajayg2808\/My-Planner"/);
 });
@@ -136,6 +142,11 @@ test('shared plans retain weekend colors when an entry spans them', () => {
     assert.match(cell(date), /background:linear-gradient\([\d.]+deg, #123456 0%/);
     assert.match(cell(date), /#123456 [\d.]+% 100%\)/);
   }
+  const [main, aside] = html.split('<aside');
+  assert.match(main, /<details class="panel shared-entries"><summary>Entries \(1\)<\/summary>/);
+  assert.ok(main.lastIndexOf('role="grid"') < main.indexOf('shared-entries'));
+  assert.match(aside, /Leave/);
+  assert.doesNotMatch(aside, /tentative|2026-01-02/);
 });
 
 test('shared plans respect custom working days and preserve legacy link behavior', () => {

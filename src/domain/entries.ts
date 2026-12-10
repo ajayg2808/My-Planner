@@ -2,8 +2,10 @@ import type { PlannerCalendar } from './calendar';
 import { addDays, eachDay, lengthInDays, maxISO, minISO, rangesOverlap } from './date';
 import type { Entry, ISODate } from './types';
 
-export interface EntryDayInfo {
-  entry: Entry;
+type DatedEntry = Pick<Entry, 'start' | 'end'> & Partial<Pick<Entry, 'halfDayStart' | 'halfDayEnd'>>;
+
+export interface EntryDayInfo<T = Entry> {
+  entry: T;
   isStart: boolean;
   isEnd: boolean;
   half: boolean;
@@ -35,8 +37,8 @@ export function entryCalendarDays(entry: Entry): number {
   return lengthInDays(entry.start, entry.end);
 }
 
-export function entryDayMap(entries: Entry[], start: ISODate, end: ISODate): Map<ISODate, EntryDayInfo[]> {
-  const map = new Map<ISODate, EntryDayInfo[]>();
+export function entryDayMap<T extends DatedEntry>(entries: T[], start: ISODate, end: ISODate): Map<ISODate, EntryDayInfo<T>[]> {
+  const map = new Map<ISODate, EntryDayInfo<T>[]>();
   for (const entry of entries) {
     if (!rangesOverlap(entry.start, entry.end, start, end)) continue;
     const from = maxISO(entry.start, start);
@@ -44,11 +46,11 @@ export function entryDayMap(entries: Entry[], start: ISODate, end: ISODate): Map
     for (const day of eachDay(from, to)) {
       const isStart = day === entry.start;
       const isEnd = day === entry.end;
-      const info: EntryDayInfo = {
+      const info: EntryDayInfo<T> = {
         entry,
         isStart,
         isEnd,
-        half: (isStart && entry.halfDayStart) || (isEnd && entry.halfDayEnd),
+        half: Boolean((isStart && entry.halfDayStart) || (isEnd && entry.halfDayEnd)),
       };
       const list = map.get(day);
       if (list) list.push(info);

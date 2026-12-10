@@ -1,116 +1,72 @@
-import { useMemo, useRef } from 'react';
-import { clearShareTokenFromUrl } from '../data/share';
-import { entryTextStyle, tentativeEntryStyle } from '../domain/color';
-import { MONTH_NAMES, WEEKDAY_SHORT, daysInMonth, eachDay, makeISO, planYearMonths, weekday } from '../domain/date';
-import { planYearRange } from '../domain/calendar';
-import type { ISODate, SharedPlan } from '../domain/types';
-import { createWeekOffCheck, parseWeekOffRules } from '../domain/workingWeek';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { sharedPlanName } from '../data/share';
+import { buildCalendar, planYearRange } from '../domain/calendar';
+import { todayISO } from '../domain/date';
+import { entryDayMap } from '../domain/entries';
+import type { SharedPlan } from '../domain/types';
+import { parseWeekOffRules } from '../domain/workingWeek';
 import { Footer } from './Footer';
-import { useTentativeStripes } from './useTentativeStripes';
+import { Legend } from './Legend';
+import { TopBarBrand } from './TopBar';
+import { MonthCalendar } from './YearGrid';
 
-export function SharedPlanView({ plan }: { plan: SharedPlan }) {
-  const rootRef = useRef<HTMLDivElement>(null);
-  useTentativeStripes(rootRef);
-  const range = useMemo(() => planYearRange(plan.year, 1), [plan.year]);
-  const months = useMemo(() => planYearMonths(range.start), [range.start]);
-  const workingWeek = Array.isArray(plan.workingWeek) && plan.workingWeek.every((day) => Number.isInteger(day) && day >= 0 && day <= 6)
+export function SharedPlanView({ plan, controls }: { plan: SharedPlan; controls?: ReactNode }) {
+  const gridRef = useRef<HTMLDivElement>(null);
+  const range = useMemo(() => planYearRange(plan.year, plan.planYearStartMonth ?? 1), [plan]);
+  const workingWeek = Array.isArray(plan.workingWeek) && plan.workingWeek.every(day => Number.isInteger(day) && day >= 0 && day <= 6)
     ? plan.workingWeek : undefined;
-  const isWeekOff = useMemo(
-    () => createWeekOffCheck(workingWeek ?? [1, 2, 3, 4, 5], workingWeek ? parseWeekOffRules(plan.weekOffRules) : []),
-    [workingWeek, plan.weekOffRules],
-  );
-  const colorByType = useMemo(
-    () => new Map(plan.types.map((type) => [type.id, type.color])),
-    [plan.types],
-  );
-
-  const dayInfo = useMemo(() => {
-    const map = new Map<ISODate, { color: string; label: string; tentative: boolean }>();
-    for (const entry of plan.entries) {
-      const typeName = plan.types.find((type) => type.id === entry.typeId)?.name ?? 'Away';
-      for (const day of eachDay(entry.start, entry.end)) {
-        map.set(day, {
-          color: colorByType.get(entry.typeId) ?? '#64748b',
-          label: [typeName, entry.note].filter(Boolean).join(' · '),
-          tentative: entry.status === 'tentative',
-        });
-      }
-    }
-    return map;
-  }, [plan, colorByType]);
+  const calendar = useMemo(() => buildCalendar({
+    workingWeek: workingWeek ?? [1, 2, 3, 4, 5],
+    weekOffRules: parseWeekOffRules(plan.weekOffRules),
+  }, (plan.holidays ?? []).map(h => ({ ...h, id: h.date, regionCode: '', hidden: false }))), [plan, workingWeek]);
+  const entryDays = useMemo(() => entryDayMap(plan.entries, range.start, range.end), [plan, range]);
+  const typeById = useMemo(() => new Map(plan.types.map(type => [type.id, type])), [plan]);
+  const bridgeDays = useMemo(() => new Set(plan.bridgeDays), [plan]);
+  const today = todayISO();
+  useEffect(() => {
+    const root = document.documentElement;
+    if (plan.theme && plan.theme !== 'system') root.dataset.theme = plan.theme;
+    else delete root.dataset.theme;
+    return () => { delete root.dataset.theme; };
+  }, [plan.theme]);
 
   return (
-    <div className="app app--shared" ref={rootRef}>
+    <div className="app app--shared">
       <header className="shared-header">
+        <TopBarBrand range={range} today={today} />
         <div>
-          <h1>{plan.name}</h1>
-          <p>
-            Shared plan for {plan.year} · {plan.detailed ? 'types and notes included' : 'availability only'} · read-only
-          </p>
+          <h2>{sharedPlanName(plan)}</h2>
+          <p>{range.label} · {plan.detailed ? 'Detailed calendar' : 'Availability only'} · Read-only snapshot</p>
         </div>
-        <div className="button-row">
-          <button
-            type="button"
-            className="button button--primary"
-            onClick={() => {
-              clearShareTokenFromUrl();
-              window.location.reload();
-            }}
-          >
-            Open my own plan
-          </button>
-        </div>
+        {controls}
       </header>
-
-      <div className="year-grid-wrapper">
-        <div className="year-grid" role="grid" aria-label={`Shared plan ${plan.year}`} style={{ '--month-count': 12 } as React.CSSProperties}>
-          <div className="year-grid__row year-grid__row--head" role="row">
-            <div className="year-grid__corner" role="columnheader">
-              Day
-            </div>
-            {months.map((month) => (
-              <div className="year-grid__month" role="columnheader" key={month}>
-                <span className="year-grid__month-name">{MONTH_NAMES[Number(month.slice(5, 7)) - 1].slice(0, 3)}</span>
-              </div>
-            ))}
-          </div>
-          {Array.from({ length: 31 }, (_, index) => index + 1).map((dayNumber) => (
-            <div className="year-grid__row" role="row" key={dayNumber}>
-              <div className="year-grid__daynum" role="rowheader">
-                {dayNumber}
-              </div>
-              {months.map((month) => {
-                const year = Number(month.slice(0, 4));
-                const monthNumber = Number(month.slice(5, 7));
-                if (dayNumber > daysInMonth(year, monthNumber)) {
-                  return <div key={`${month}-${dayNumber}`} role="gridcell" className="year-grid__cell year-grid__cell--empty" />;
-                }
-                const iso = makeISO(year, monthNumber, dayNumber);
-                const info = dayInfo.get(iso);
-                const isWeekend = isWeekOff(iso);
-                const showEntry = Boolean(info && (!workingWeek || !isWeekend));
-                return (
-                  <div
-                    key={iso}
-                    role="gridcell"
-                    data-stripe-color={showEntry && info?.tentative ? info.color : undefined}
-                    className={`year-grid__cell${isWeekend ? ' is-weekend' : ''}${showEntry ? ' is-entry' : ''}${
-                      info?.tentative && showEntry ? ' is-tentative' : ''
-                    }`}
-                    style={info && showEntry ? info.tentative ? tentativeEntryStyle(info.color) : { background: info.color, ...entryTextStyle(info.color) } : undefined}
-                    aria-label={`${WEEKDAY_SHORT[weekday(iso)]} ${iso}${info ? `, ${info.label}` : ''}`}
-                    title={`${iso}${info ? ` · ${info.label}` : ''}`}
-                  >
-                    <span className="year-grid__weekday" aria-hidden="true">
-                      {WEEKDAY_SHORT[weekday(iso)][0]}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      </div>
+      <main className="layout">
+        <section className="layout__main" aria-label="Shared calendar">
+          <Legend />
+          <MonthCalendar range={range} today={today} calendar={calendar} typeById={typeById} entryDays={entryDays}
+            gridRef={gridRef} firstDayOfWeek={plan.firstDayOfWeek ?? 1} bridgeDays={bridgeDays} legacyWeekendEntries={!workingWeek} />
+          <details className="panel shared-entries">
+            <summary>Entries ({plan.entries.length})</summary>
+            {plan.entries.length === 0 ? <p>No entries shared.</p> : <ul className="entry-list">
+              {plan.entries.map((entry, index) => <li key={index}>
+                <strong>{typeById.get(entry.typeId)?.name ?? 'Away'}</strong> · {entry.start}{entry.end !== entry.start && ` – ${entry.end}`}
+                <div>{entry.status}{(entry.halfDayStart || entry.halfDayEnd) && ' · half day'}</div>
+                {entry.destination && <div>{entry.destination}</div>}
+                {entry.note && <div>{entry.note}</div>}
+              </li>)}
+            </ul>}
+          </details>
+        </section>
+        <aside className="panel" aria-label="Shared calendar categories">
+          <h3>{plan.detailed ? 'Leave categories' : 'Availability'}</h3>
+          <ul className="type-breakdown">
+            {plan.types.map(type => <li key={type.id}>
+              <span className="swatch" style={{ backgroundColor: type.color }} aria-hidden="true" />
+              <span>{type.name}</span>
+            </li>)}
+          </ul>
+        </aside>
+      </main>
       <Footer />
     </div>
   );

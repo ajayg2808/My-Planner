@@ -47,4 +47,6 @@ Exports include the current website URL without query strings or share tokens. E
 
 ## Sharing
 
-Read-only share links carry the plan in the URL fragment (`#share=...`); the plan is not uploaded to a server. Anyone with the link can read the included data. Excluding types and notes reduces what the link reveals. Share links can be imported for team availability comparison.
+Read-only share links carry a snapshot of the displayed plan year in the URL fragment (`#share=...`); the plan is not uploaded or synchronized. The fragment is encoded, not encrypted. Anyone with the link can read it. Detailed links include the sender's display name, plan name, calendar settings, categories and colors, effective holidays and entries (including notes, destinations and half days). Availability-only links omit categories, holidays, destinations and notes and include only away entries. Neither format includes allowances, carry-over, remaining balances or other saved calendars.
+
+**Add to my planner** stores the snapshot in the recipient's local `team` table. The calendar selector switches views without importing entries into the recipient's plan. Older links without a sender name keep their original plan name.

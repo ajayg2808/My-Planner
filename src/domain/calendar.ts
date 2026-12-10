@@ -12,7 +12,7 @@ export interface PlannerCalendar {
   isWorkingDay(iso: ISODate): boolean;
 }
 
-export function buildCalendar(settings: Settings, holidays: Holiday[]): PlannerCalendar {
+export function buildCalendar(settings: Pick<Settings, 'workingWeek' | 'weekOffRules'>, holidays: Holiday[]): PlannerCalendar {
   const workingWeek = new Set(settings.workingWeek);
   const map = new Map<ISODate, Holiday>();
   for (const holiday of holidays) {
@@ -44,6 +44,14 @@ export function buildCalendar(settings: Settings, holidays: Holiday[]): PlannerC
     holidayName: (iso) => map.get(iso)?.name,
     isWorkingDay: (iso) => !isWeekend(iso) && !isHoliday(iso),
   };
+}
+
+export function* festivalLeaveDates(calendar: PlannerCalendar, range: Pick<PlanYearRange, 'start' | 'end'>) {
+  for (const holiday of calendar.holidays.values()) {
+    if (holiday.optional && holiday.selected && holiday.date >= range.start && holiday.date <= range.end && !calendar.isWeekend(holiday.date)) {
+      yield holiday.date;
+    }
+  }
 }
 
 /** Plan year `year` runs from its start month for 12 months (FR-9 fiscal start). */

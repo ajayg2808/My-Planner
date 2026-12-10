@@ -20,6 +20,7 @@ import { Modal } from './Modal';
 interface TransferDialogProps {
   onClose: () => void;
   gridRef: RefObject<HTMLElement>;
+  showBridges: boolean;
 }
 
 type TransferTab = 'import' | 'export' | 'share';
@@ -84,8 +85,8 @@ function TransferSelect<T extends string>({
   );
 }
 
-export function TransferDialog({ onClose, gridRef }: TransferDialogProps) {
-  const { yearEntries, holidays, types, calendar, range, settings } = usePlanner();
+export function TransferDialog({ onClose, gridRef, showBridges }: TransferDialogProps) {
+  const { yearEntries, holidays, types, calendar, range, settings, bridgeDays } = usePlanner();
   const { notify } = useToast();
   const fileInput = useRef<HTMLInputElement>(null);
   const browseButton = useRef<HTMLButtonElement>(null);
@@ -235,7 +236,11 @@ export function TransferDialog({ onClose, gridRef }: TransferDialogProps) {
 
   const createShareLink = () => withBusy('share', async () => {
     setShareUrl(buildShareUrl(buildSharedPlan({
-      name: shareName.trim() || 'Shared plan', year: range.year,
+      name: shareName.trim() || 'My plan', year: range.year, owner: settings.displayName,
+      holidays: calendar.holidays.values(), planYearStartMonth: settings.planYearStartMonth,
+      firstDayOfWeek: settings.firstDayOfWeek, bridgeDays: showBridges ? bridgeDays : undefined,
+      theme: settings.theme === 'system' ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : settings.theme,
+      leaveLabelColors: settings.leaveLabelColors,
       detailed: shareDetailed, entries: yearEntries, types, workingWeek: settings.workingWeek, weekOffRules: settings.weekOffRules,
     })));
     return 'Link ready. Anyone with this link can view this snapshot of your plan.';
@@ -456,21 +461,22 @@ export function TransferDialog({ onClose, gridRef }: TransferDialogProps) {
             <>
               <div className="transfer-heading">
                 <h3>Share your plan, not control of it</h3>
-                <p>Create a read-only snapshot of {range.label}. Recipients cannot edit your planner.</p>
+                <p>Create a read-only snapshot of {range.label}. Recipients can save it to their calendar switcher. Changes do not sync.</p>
               </div>
               <label className="field">
-                <span>Name on the shared plan</span>
+                <span>Plan name</span>
                 <input type="text" value={shareName} disabled={locked} placeholder="My plan"
                   onChange={(event) => { setShareName(event.target.value); setShareUrl(''); setFeedback(null); }} />
               </label>
+              <p className="hint">Shared as {settings.displayName?.trim() || 'Planner user'}'s {shareName.trim() || 'My plan'}.</p>
               <div className="transfer-privacy">
                 <label className="field field--check">
                   <input type="checkbox" checked={shareDetailed} disabled={locked}
                     onChange={(event) => { setShareDetailed(event.target.checked); setShareUrl(''); setFeedback(null); }} />
-                  <span>Include type and notes</span>
+                  <span>Include calendar details</span>
                 </label>
                 <p className="hint">{shareDetailed
-                  ? 'Category names and entry notes will be visible. Uncheck to share only away / available days.'
+                  ? 'Includes categories, colors, holidays and all entries for this plan year, including notes and destinations. Leave balances are never shared.'
                   : 'Only away / available days are shared. Category names and notes stay private.'}</p>
               </div>
               <p className="hint">The plan is stored inside the link, not uploaded. Anyone with the link can view it; only send it to people you trust.</p>

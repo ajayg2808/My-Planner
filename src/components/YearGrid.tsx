@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type RefObject } from 'react';
 import { entryTextStyle, tentativeEntryStyle } from '../domain/color';
 import { planYearMonths, MONTH_NAMES, WEEKDAY_SHORT, daysInMonth, makeISO, weekday } from '../domain/date';
-import type { Entry, ISODate } from '../domain/types';
+import type { DayType, Entry, ISODate, PlanYearRange } from '../domain/types';
+import type { PlannerCalendar } from '../domain/calendar';
+import type { EntryDayInfo } from '../domain/entries';
 import { usePlanner } from '../state/PlannerProvider';
 import { useTentativeStripes } from './useTentativeStripes';
 
@@ -38,14 +40,12 @@ export function YearGrid({
   onFocusDateRequestHandled,
 }: YearGridProps) {
   const { range, calendar, entryDays, typeById, today, bridgeDays, settings } = usePlanner();
-  const months = useMemo(() => planYearMonths(range.start), [range.start]);
   const [anchor, setAnchor] = useState<ISODate | null>(null);
   const [focusDate, setFocusDate] = useState<ISODate>(() =>
     today >= range.start && today <= range.end ? today : range.start,
   );
   const dragging = useRef(false);
   const gridRef = useRef<HTMLDivElement>(null);
-  useTentativeStripes(gridRef);
 
   useEffect(() => {
     setFocusDate(today >= range.start && today <= range.end ? today : range.start);
@@ -181,18 +181,61 @@ export function YearGrid({
 
   return (
     <div className="year-grid-wrapper">
+      <MonthCalendar range={range} calendar={calendar} entryDays={entryDays} typeById={typeById} today={today}
+        firstDayOfWeek={settings.firstDayOfWeek} bridgeDays={showBridges ? bridgeDays : undefined}
+        selection={selection} highlightDates={highlightDates} gridRef={gridRef} onKeyDown={onKeyDown}
+        dayProps={(iso) => ({
+          tabIndex: iso === focusDate ? 0 : -1,
+          onPointerDown: (event) => startDrag(iso, event),
+          onPointerEnter: () => extendDrag(iso),
+          onFocus: () => setFocusDate(iso),
+          onDoubleClick: () => {
+            const entry = entryDays.get(iso)?.[0]?.entry;
+            if (entry) onOpenEntry(entry);
+          },
+        })}
+      />
+      <p className="year-grid__hint">
+        Drag across days to plan a range · Enter opens the editor · Shift + arrows extends the selection
+      </p>
+    </div>
+  );
+}
+
+interface MonthCalendarProps {
+  range: PlanYearRange;
+  calendar: PlannerCalendar;
+  entryDays: ReadonlyMap<ISODate, EntryDayInfo<Pick<Entry, 'typeId' | 'status' | 'note'>>[]>;
+  typeById: ReadonlyMap<string, Pick<DayType, 'name' | 'color' | 'festivalOnly'>>;
+  today: ISODate;
+  firstDayOfWeek: number;
+  gridRef: RefObject<HTMLDivElement>;
+  bridgeDays?: Set<ISODate>;
+  selection?: DateSelection | null;
+  highlightDates?: Set<ISODate>;
+  onKeyDown?: HTMLAttributes<HTMLDivElement>['onKeyDown'];
+  dayProps?: (iso: ISODate) => HTMLAttributes<HTMLDivElement>;
+  legacyWeekendEntries?: boolean;
+}
+
+export function MonthCalendar({ range, calendar, entryDays, typeById, today, firstDayOfWeek, gridRef,
+  bridgeDays, selection, highlightDates, onKeyDown, dayProps, legacyWeekendEntries }: MonthCalendarProps) {
+  const months = useMemo(() => planYearMonths(range.start), [range.start]);
+  const festivalTypeColor = [...typeById.values()].find(type => type.festivalOnly)?.color ?? typeById.get('festival-holiday')?.color ?? '#f6dd7e';
+  useTentativeStripes(gridRef);
+  return (
       <div className="month-grid" ref={gridRef} onKeyDown={onKeyDown}>
         {months.map((month) => {
           const year = Number(month.slice(0, 4));
           const monthNumber = Number(month.slice(5, 7));
-          const offset = (weekday(makeISO(year, monthNumber, 1)) - settings.firstDayOfWeek + 7) % 7;
+          const offset = (weekday(makeISO(year, monthNumber, 1)) - firstDayOfWeek + 7) % 7;
           return (
             <section className={`month-block${today.slice(0, 7) === month.slice(0, 7) ? ' is-current' : ''}`} key={month}>
               <h2 className="month-block__title">{MONTH_NAMES[monthNumber - 1]} <span>{year}</span></h2>
-              <div role="grid" aria-label={`${MONTH_NAMES[monthNumber - 1]} ${year}`}>
+              <div role="grid" aria-readonly={dayProps ? undefined : true} aria-label={`${MONTH_NAMES[monthNumber - 1]} ${year}`}>
                 <div className="month-block__week" role="row">
                   {Array.from({ length: 7 }, (_, index) => {
-                    const name = WEEKDAY_SHORT[(settings.firstDayOfWeek + index) % 7];
+                    const name = WEEKDAY_SHORT[(firstDayOfWeek + index) % 7];
                     return <div className="month-block__weekday" role="columnheader" aria-label={name} key={name}>{name[0]}</div>;
                   })}
                 </div>
@@ -213,10 +256,9 @@ export function YearGrid({
               const isFestival = holiday?.optional ?? false;
               const isCompanyHoliday = Boolean(holiday && !isFestival && holiday.source === 'custom');
               const festivalSelected = isFestival && calendar.isHoliday(iso);
-              const festivalTypeColor = typeById.get('festival-holiday')?.color ?? '#f6dd7e';
-              const showEntry = !isWeekend && (calendar.isWorkingDay(iso) || festivalSelected) && infos.length > 0;
+              const showEntry = infos.length > 0 && (legacyWeekendEntries || (!isWeekend && (calendar.isWorkingDay(iso) || festivalSelected)));
               const selected = selection ? iso >= selection.start && iso <= selection.end : false;
-              const isBridge = showBridges && bridgeDays.has(iso) && infos.length === 0;
+              const isBridge = bridgeDays?.has(iso) && infos.length === 0;
               const highlighted = highlightDates?.has(iso) ?? false;
               const tentative = infos[0]?.entry.status === 'tentative';
               const half = infos[0]?.half ?? false;
@@ -253,14 +295,14 @@ export function YearGrid({
                   : undefined;
 
               const label = [
-                `${WEEKDAY_SHORT[weekday(iso)]} ${dayNumber} ${MONTH_NAMES[monthNumber - 1]} ${year}`,
+                dayProps ? `${WEEKDAY_SHORT[weekday(iso)]} ${dayNumber} ${MONTH_NAMES[monthNumber - 1]} ${year}` : `${WEEKDAY_SHORT[weekday(iso)]} ${iso}`,
                 iso === today && 'today',
                 holidayName &&
                   `${isFestival ? (festivalSelected ? 'selected festival' : 'optional festival') : isCompanyHoliday ? 'company holiday' : 'public holiday'}: ${holidayName}`,
                 isWeekend && 'non-working day',
                 ...infos.map(
                   (info) =>
-                    `${typeById.get(info.entry.typeId)?.name ?? 'Entry'}${info.half ? ' (half day)' : ''}, ${info.entry.status}`,
+                    `${typeById.get(info.entry.typeId)?.name ?? 'Entry'}${info.half ? ' (half day)' : ''}, ${info.entry.status}${!dayProps && info.entry.note ? `: ${info.entry.note}` : ''}`,
                 ),
                 isBridge && 'bridge day',
               ]
@@ -278,15 +320,11 @@ export function YearGrid({
                   style={background ? showEntry && tentative && primaryType
                     ? tentativeEntryStyle(festivalSelected ? festivalTypeColor : primaryType.color, half, festivalSelected ? undefined : secondaryType?.color)
                     : { background, ...textStyle } : undefined}
-                  tabIndex={iso === focusDate ? 0 : -1}
-                  aria-selected={selected}
+                  aria-selected={dayProps ? selected : undefined}
                   aria-current={iso === today ? 'date' : undefined}
                   aria-label={label}
                   title={label}
-                  onPointerDown={(event) => startDrag(iso, event)}
-                  onPointerEnter={() => extendDrag(iso)}
-                  onFocus={() => setFocusDate(iso)}
-                  onDoubleClick={() => infos[0] && onOpenEntry(infos[0].entry)}
+                  {...dayProps?.(iso)}
                 >
                   <span className="month-block__number">{dayNumber}</span>
                   {holidayName && (
@@ -302,11 +340,6 @@ export function YearGrid({
                       ◆
                     </span>
                   )}
-                  {showEntry && (
-                    <span className="year-grid__marker year-grid__marker--entry" aria-hidden="true">
-                      {half ? '◧' : tentative ? '◌' : '●'}
-                    </span>
-                  )}
                 </div>
               );
                     })}
@@ -317,9 +350,5 @@ export function YearGrid({
           );
         })}
       </div>
-      <p className="year-grid__hint">
-        Drag across days to plan a range · Enter opens the editor · Shift + arrows extends the selection
-      </p>
-    </div>
   );
 }

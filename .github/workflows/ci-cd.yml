@@ -3,6 +3,8 @@ name: CI/CD
 on:
   push:
     branches: [deploy]
+  pull_request:
+    types: [closed]
   workflow_dispatch:
     inputs:
       delivery_name:
@@ -21,6 +23,43 @@ permissions:
   id-token: write
 
 jobs:
+  cleanup-branch:
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      !contains(fromJSON('["main", "deploy"]'), github.event.pull_request.head.ref) &&
+      github.event.pull_request.head.ref != github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Delete merged branch
+        run: |
+          open="$(gh api --paginate --slurp --method GET "repos/$GITHUB_REPOSITORY/pulls" \
+            -f state=open -f "head=${GITHUB_REPOSITORY%%/*}:$BRANCH" -f per_page=100 | jq '[.[][]] | length')"
+          if [ "$open" != 0 ]; then
+            echo "Kept $BRANCH: $open other open PR(s) still use it." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          error_file="$RUNNER_TEMP/delete-branch-error"
+          if gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" 2>"$error_file"; then
+            echo "Deleted $BRANCH after PR #$PR_NUMBER was merged." | tee -a "$GITHUB_STEP_SUMMARY"
+          elif grep -qE 'HTTP 4(04|22)' "$error_file"; then
+            echo "$BRANCH was already deleted." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            cat "$error_file" >&2
+            exit 1
+          fi
+
   delivery:
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
@@ -31,7 +70,9 @@ jobs:
       run:
         shell: bash
     env:
-      GH_TOKEN: ${{ github.token }}
+      # GITHUB_TOKEN cannot change .github/workflows files or trigger the deploy push run.
+      GH_TOKEN: ${{ secrets.DELIVERY_TOKEN || github.token }}
+      HAS_DELIVERY_TOKEN: ${{ secrets.DELIVERY_TOKEN != '' }}
       DELIVERY_NAME: ${{ github.event.inputs.delivery_name }}
       DELIVERY_DESCRIPTION: ${{ github.event.inputs.description }}
     steps:
@@ -57,6 +98,12 @@ jobs:
           deploy="$(gh api "repos/$GITHUB_REPOSITORY/branches/deploy" --jq .commit.sha)"
           echo "main=$main" >> $GITHUB_OUTPUT
           echo "deploy=$deploy" >> $GITHUB_OUTPUT
+          workflows="$(gh api "repos/$GITHUB_REPOSITORY/compare/$deploy...$main" \
+            --jq '[.files[]?.filename | select(startswith(".github/workflows/"))] | length')"
+          if [ "$workflows" != 0 ] && [ "$HAS_DELIVERY_TOKEN" != true ]; then
+            echo "::warning::This delivery changes workflow files, which GITHUB_TOKEN cannot merge. Auto-merge will be skipped; merge the PR manually, or add a DELIVERY_TOKEN secret with Contents, Pull requests and Workflows write access."
+            echo "manual_merge=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Prepare delivery branch
         id: prepare
@@ -80,12 +127,37 @@ jobs:
               exit 0
             fi
             [ "$count_open" = 0 ] || fail "Multiple open delivery PRs exist. Inspect them before retrying."
-            [ "$(jq length <<< "$pulls")" = 0 ] || fail "A previous delivery PR exists. Use a new delivery identifier."
+            if [ "$(jq length <<< "$pulls")" != 0 ]; then
+              echo "Reusing branch left over from closed PR(s) $(jq -r 'map("#\(.number)") | join(", ")' <<< "$pulls")." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            ahead="$(gh api "repos/$GITHUB_REPOSITORY/compare/$MAIN_SHA...$BRANCH" --jq .ahead_by)"
+            all_merged="$(jq 'length > 0 and all(.[]; .merged_at != null)' <<< "$pulls")"
+            if [ "$ahead" = 0 ]; then
+              jq -n --arg sha "$MAIN_SHA" '{sha:$sha, force:false}' |
+                gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" --input - > /dev/null
+              echo "Fast-forwarded $BRANCH to latest main." | tee -a "$GITHUB_STEP_SUMMARY"
+            elif [ "$all_merged" = true ]; then
+              old_sha="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$BRANCH" --jq .object.sha)"
+              jq -n --arg sha "$MAIN_SHA" '{sha:$sha, force:true}' |
+                gh api --method PATCH "repos/$GITHUB_REPOSITORY/git/refs/heads/$BRANCH" --input - > /dev/null
+              echo "Reset $BRANCH to latest main; its $ahead old commit(s) were already delivered (previous head $old_sha)." | tee -a "$GITHUB_STEP_SUMMARY"
+            else
+              merge_error="$RUNNER_TEMP/delivery-merge-error"
+              jq -n --arg base "$BRANCH" --arg head "$MAIN_SHA" \
+                '{base:$base, head:$head, commit_message:"Merge latest main into \($base)"}' |
+                gh api --method POST "repos/$GITHUB_REPOSITORY/merges" --input - > /dev/null 2>"$merge_error" ||
+                fail "Could not merge latest main into $BRANCH ($(cat "$merge_error")). Resolve conflicts on the branch and rerun."
+              echo "Kept $ahead unmerged commit(s) on $BRANCH and merged latest main into it." | tee -a "$GITHUB_STEP_SUMMARY"
+            fi
+            behind="$(gh api "repos/$GITHUB_REPOSITORY/compare/$MAIN_SHA...$BRANCH" --jq .behind_by)"
+            [ "$behind" = 0 ] || fail "$BRANCH is still $behind commit(s) behind main. Inspect it and rerun."
             echo "create_pr=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if ! grep -q 'HTTP 404' "$error_file"; then cat "$error_file" >&2; exit 1; fi
-          [ "$(jq length <<< "$pulls")" = 0 ] || fail "A previous delivery PR exists. Use a new delivery identifier."
+          if [ "$(jq length <<< "$pulls")" != 0 ]; then
+            echo "Reusing identifier from closed PR(s) $(jq -r 'map("#\(.number)") | join(", ")' <<< "$pulls"); creating a fresh branch from main." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
           
           # Create branch from main
           jq -n --arg ref "refs/heads/$BRANCH" --arg sha "$MAIN_SHA" '{ref:$ref, sha:$sha}' |
@@ -145,6 +217,7 @@ jobs:
         env:
           PR_NUMBER: ${{ steps.create_pr.outputs.pr_number || steps.prepare.outputs.pr_number }}
           BRANCH: ${{ steps.validate.outputs.branch }}
+          MANUAL_MERGE: ${{ steps.branches.outputs.manual_merge }}
         run: |
           pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
           if ! jq -e --arg branch "$BRANCH" --arg repo "$GITHUB_REPOSITORY" \
@@ -161,6 +234,11 @@ jobs:
           if [ "$(jq -r .state <<< "$pull")" != open ]; then
             echo "::error::PR is not open."
             exit 1
+          fi
+
+          if [ "$MANUAL_MERGE" = true ]; then
+            echo "Auto-merge skipped: PR #$PR_NUMBER changes workflow files and no DELIVERY_TOKEN is set. Merge it manually after checks and approvals: $(jq -r .html_url <<< "$pull")" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
           fi
           
           gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --rebase --auto \
@@ -294,124 +372,59 @@ jobs:
   sync:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
     concurrency:
-      group: ${{ github.workflow }}-sync
+      group: deploy-to-default-sync
       cancel-in-progress: false
     defaults:
       run:
         shell: bash
     env:
-      GH_TOKEN: ${{ github.token }}
+      GH_TOKEN: ${{ secrets.DELIVERY_TOKEN || github.token }}
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Verify core branches
-        id: branches
-        run: |
-          main="$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq .commit.sha)"
-          deploy="$(gh api "repos/$GITHUB_REPOSITORY/branches/deploy" --jq .commit.sha)"
-          echo "main=$main" >> $GITHUB_OUTPUT
-          echo "deploy=$deploy" >> $GITHUB_OUTPUT
-
-      - name: Extract delivery commits
-        id: delivery
-        env:
-          MAIN_SHA: ${{ steps.branches.outputs.main }}
-          DEPLOY_SHA: ${{ steps.branches.outputs.deploy }}
-        run: |
-          # Find commit that introduced deployment marker or use deploy baseline
-          commits="$(gh api "repos/$GITHUB_REPOSITORY/compare/$MAIN_SHA...$DEPLOY_SHA" --jq '.commits[].sha' 2>/dev/null || echo "")"
-          
-          if [ -z "$commits" ]; then
-            echo "No new commits to sync." | tee -a $GITHUB_STEP_SUMMARY
-            echo "needed=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-          
-          # Save commits for replay
-          echo "$commits" > /tmp/delivery-commits.txt
-          count="$(wc -l < /tmp/delivery-commits.txt)"
-          echo "Found $count commits to sync." | tee -a $GITHUB_STEP_SUMMARY
-          echo "needed=true" >> $GITHUB_OUTPUT
-
-      - name: Create or find sync PR
-        if: steps.delivery.outputs.needed == 'true'
+      - name: Create or reuse deploy synchronization PR
+        uses: actions/github-script@v7
         id: sync_pr
-        env:
-          DEPLOY_SHA: ${{ steps.branches.outputs.deploy }}
-        run: |
-          # Check for existing sync PR
-          pulls="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/pulls" \
-            -f state=open -f base=main -f per_page=100 | jq '[.[] | select(.title | startswith("Sync:")) | .number, .head.sha]')"
-          
-          if [ "$(jq length <<< "$pulls")" -gt 0 ]; then
-            pr_num="$(jq -r '.[0]' <<< "$pulls")"
-            echo "Using existing sync PR #$pr_num." | tee -a $GITHUB_STEP_SUMMARY
-            echo "pr_number=$pr_num" >> $GITHUB_OUTPUT
-            echo "created=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
-          
-          # Create new sync branch from main
-          sync_branch="sync/$(date +%s)"
-          main_sha="$(git rev-parse main)"
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$sync_branch" "$main_sha"
-          git push origin "$sync_branch"
-          
-          # Replay deploy commits onto main
-          while IFS= read -r commit; do
-            echo "Cherry-picking $commit..."
-            if ! git cherry-pick "$commit" 2>/dev/null; then
-              # Attempt auto-resolve: accept deploy's version for conflicts
-              echo "Conflict in $commit; auto-resolving..."
-              git diff --name-only --diff-filter=U | while read -r file; do
-                git checkout --theirs "$file"
-              done
-              git add .
-              git cherry-pick --continue --no-edit || git cherry-pick --abort
-            fi
-          done < /tmp/delivery-commits.txt
-          
-          git push origin "$sync_branch"
-          
-          # Create PR
-          body="Sync \`deploy\` changes back to \`main\`. Review commits against the delivery PR and merge after required checks pass."
-          pull="$(jq -n --arg title "Sync: $(date +%Y-%m-%d)" --arg head "$sync_branch" --arg base "main" --arg body "$body" \
-            '{title:$title, head:$head, base:$base, body:$body}' |
-            gh api --method POST "repos/$GITHUB_REPOSITORY/pulls" --input -)"
-          
-          pr_num="$(jq -r .number <<< "$pull")"
-          echo "Created sync PR #$pr_num: $(jq -r .html_url <<< "$pull")" | tee -a $GITHUB_STEP_SUMMARY
-          echo "pr_number=$pr_num" >> $GITHUB_OUTPUT
-          echo "created=true" >> $GITHUB_OUTPUT
+        with:
+          github-token: ${{ secrets.DELIVERY_TOKEN || github.token }}
+          script: |
+            const { owner, repo } = context.repo;
+            const { data: repository } = await github.rest.repos.get({ owner, repo });
+            const base = repository.default_branch;
+            if (base === 'deploy') {
+              core.info('Deploy is already the default branch; no synchronization needed.');
+              return;
+            }
+            const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({
+              owner, repo, basehead: `${base}...deploy`, per_page: 1,
+            });
+            if (comparison.ahead_by === 0) {
+              core.info(`Deploy has no commits to synchronize to ${base}.`);
+              return;
+            }
+            const pulls = await github.paginate(github.rest.pulls.list, {
+              owner, repo, state: 'open', base, head: `${owner}:deploy`, per_page: 100,
+            });
+            if (pulls.length > 1) {
+              throw new Error('Multiple deploy synchronization PRs exist; inspect them manually.');
+            }
+            const pull = pulls[0] ?? (await github.rest.pulls.create({
+              owner, repo, base, head: 'deploy',
+              title: `Sync: deploy to ${base}`,
+              body: `Synchronize all commits pushed or merged into deploy back to ${base}.\n\nMerge with a merge commit to preserve ancestry. Conflicts require manual resolution; required checks and approvals still apply.`,
+            })).data;
+            core.setOutput('pr_number', pull.number);
+            core.setOutput('head_sha', pull.head.sha);
+            await core.summary.addRaw(`Synchronization PR: ${pull.html_url}`).write();
 
       - name: Auto-merge sync PR
-        if: steps.delivery.outputs.needed == 'true' && steps.sync_pr.outputs.pr_number
+        if: steps.sync_pr.outputs.pr_number
         env:
           PR_NUMBER: ${{ steps.sync_pr.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.sync_pr.outputs.head_sha }}
         run: |
-          # Wait for checks before merging
-          sleep 10
-          
-          pull="$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER")"
-          
-          if [ "$(jq -r .merged <<< "$pull")" = true ]; then
-            echo "PR already merged." | tee -a $GITHUB_STEP_SUMMARY
-            exit 0
-          fi
-          
-          mergeable="$(jq -r .mergeable <<< "$pull")"
-          if [ "$mergeable" != true ] && [ "$mergeable" != null ]; then
-            echo "::warning::PR has unresolved conflicts or failed checks. Manual review needed."
-            exit 0
-          fi
-          
-          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --rebase --auto || {
-            echo "::info::Auto-merge scheduled. Verify checks and approvals in the PR."
-          }
-          
-          echo "Sync PR #$PR_NUMBER scheduled for merge." | tee -a $GITHUB_STEP_SUMMARY
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --merge --auto \
+            --match-head-commit "$HEAD_SHA"
+          echo "Merge auto-merge requested for sync PR #$PR_NUMBER. Check the PR for conflicts, required checks and approvals." | tee -a "$GITHUB_STEP_SUMMARY"
