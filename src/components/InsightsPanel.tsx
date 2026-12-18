@@ -1,8 +1,15 @@
-import { formatDays, formatRange, lengthInDays } from '../domain/date';
+import { useMemo, useState } from 'react';
+import { addDays, addMonths, formatDays, formatRange, lengthInDays, MONTH_NAMES, monthOf } from '../domain/date';
+import { summariseByType } from '../domain/insights';
 import { usePlanner } from '../state/PlannerProvider';
 
 export function InsightsPanel() {
-  const { insights, typeById, settings, range, balances } = usePlanner();
+  const { insights, types, typeById, settings, range, balances, calendar } = usePlanner();
+  const [monthLabel, setMonthLabel] = useState('all');
+  const monthStart = insights.byMonth.find((bucket) => bucket.label === monthLabel)?.month;
+  const byType = useMemo(() => monthStart
+    ? summariseByType(insights.entriesInYear, calendar, { start: monthStart, end: addDays(addMonths(monthStart, 1), -1) }, types)
+    : insights.byType, [monthStart, insights, calendar, types]);
   const maxMonth = Math.max(1, ...insights.byMonth.map((bucket) => bucket.days));
 
   return (
@@ -46,32 +53,38 @@ export function InsightsPanel() {
         </p>
       )}
 
-      <h4 className="panel__subhead">By type</h4>
-      {insights.byType.length === 0 ? (
-        <p className="panel__summary">Nothing booked yet this year.</p>
+      <div className="panel__header">
+        <h4 className="panel__subhead">By type</h4>
+        <select aria-label="Month for type breakdown" value={monthLabel} onChange={(event) => setMonthLabel(event.target.value)}>
+          <option value="all">All</option>
+          {insights.byMonth.map(({ month, label }) => (
+            <option key={month} value={label}>{MONTH_NAMES[monthOf(month) - 1]}</option>
+          ))}
+        </select>
+      </div>
+      {byType.length === 0 ? (
+        <p className="panel__summary">{monthStart ? `Nothing booked in ${MONTH_NAMES[monthOf(monthStart) - 1]}.` : 'Nothing booked yet this year.'}</p>
       ) : (
         <ul className="type-breakdown">
-          {insights.byType
-            .sort((a, b) => b.days - a.days)
-            .map((bucket) => (
-              <li key={bucket.typeId}>
-                <span className="swatch" style={{ background: typeById.get(bucket.typeId)?.color }} aria-hidden="true" />
-                <span className="type-breakdown__name">{typeById.get(bucket.typeId)?.name ?? bucket.typeId}</span>
-                <span className="type-breakdown__value">
-                  {formatDays(bucket.days)} d · {bucket.entries} entr{bucket.entries === 1 ? 'y' : 'ies'}
-                </span>
-              </li>
-            ))}
+          {byType.map((bucket) => (
+            <li key={bucket.typeId}>
+              <span className="swatch" style={{ background: typeById.get(bucket.typeId)?.color }} aria-hidden="true" />
+              <span className="type-breakdown__name">{typeById.get(bucket.typeId)?.name ?? bucket.typeId}</span>
+              <span className="type-breakdown__value">
+                {formatDays(bucket.days)} d · {bucket.entries} entr{bucket.entries === 1 ? 'y' : 'ies'}
+              </span>
+            </li>
+          ))}
         </ul>
       )}
 
       <h4 className="panel__subhead">Distribution by month</h4>
-      <ul className="bar-chart" aria-label="Days off per month">
+      <ul className="bar-chart" aria-label="Leave days charged to balances per month">
         {insights.byMonth.map((bucket) => (
           <li key={bucket.month} className="bar-chart__item">
-            <span className="bar-chart__bar" style={{ height: `${(bucket.days / maxMonth) * 100}%` }} title={`${bucket.label}: ${bucket.days} days`} />
+            <span className="bar-chart__bar" style={{ height: `${(bucket.days / maxMonth) * 100}%` }} title={`${bucket.label}: ${formatDays(bucket.days)} leave ${bucket.days === 1 ? 'day' : 'days'}`} />
             <span className="bar-chart__label">{bucket.label}</span>
-            <span className="bar-chart__value">{bucket.days || '0'}</span>
+            <span className="bar-chart__value">{formatDays(bucket.days)}</span>
           </li>
         ))}
       </ul>

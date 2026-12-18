@@ -1,5 +1,5 @@
-import type { PlannerCalendar } from './calendar';
-import { addDays, diffDays, eachDay, maxISO, minISO, planYearMonths, quarterOfPlanYear } from './date';
+import { festivalLeaveDates, type PlannerCalendar } from './calendar';
+import { addDays, diffDays, eachDay, maxISO, minISO, planYearMonths, quarterOfPlanYear, rangesOverlap } from './date';
 import { countEntryDays } from './entries';
 import type { DayType, Entry, ISODate, PlanYearRange } from './types';
 
@@ -29,43 +29,57 @@ export interface YearInsights {
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+export function summariseByType(entries: Entry[], calendar: PlannerCalendar, range: Pick<PlanYearRange, 'start' | 'end'>, types: DayType[]): YearInsights['byType'] {
+  const festivalType = types.find(type => type.festivalOnly);
+  const buckets = new Map<string, { typeId: string; days: number; entries: number }>();
+  if (festivalType) {
+    const days = [...festivalLeaveDates(calendar, range)].length;
+    if (days) buckets.set(festivalType.id, { typeId: festivalType.id, days, entries: 0 });
+  }
+  for (const entry of entries) {
+    if (!rangesOverlap(entry.start, entry.end, range.start, range.end)) continue;
+    const bucket = buckets.get(entry.typeId) ?? { typeId: entry.typeId, days: 0, entries: 0 };
+    if (entry.typeId !== festivalType?.id) bucket.days += countEntryDays(entry, calendar, range);
+    bucket.entries += 1;
+    buckets.set(entry.typeId, bucket);
+  }
+  return [...buckets.values()].sort((a, b) => b.days - a.days);
+}
+
 export function computeInsights(input: {
   range: PlanYearRange;
   entries: Entry[];
   types: DayType[];
   calendar: PlannerCalendar;
+  deductionsByMonth: ReadonlyMap<string, number>;
   today: ISODate;
 }): YearInsights {
   const { range, entries, types, calendar, today } = input;
   const typeById = new Map(types.map((t) => [t.id, t]));
   const inYear = entries.filter((e) => e.start <= range.end && e.end >= range.start);
 
-  const byTypeMap = new Map<string, { days: number; entries: number }>();
-  let totalDaysOff = 0;
+  const byType = summariseByType(inYear, calendar, range, types);
   let calendarDaysOff = 0;
 
   const monthStarts = planYearMonths(range.start);
-  const monthDays = new Array(12).fill(0);
   const quarterDays = [0, 0, 0, 0];
 
   for (const entry of inYear) {
-    const days = countEntryDays(entry, calendar, range);
-    const bucket = byTypeMap.get(entry.typeId) ?? { days: 0, entries: 0 };
-    bucket.days += days;
-    bucket.entries += 1;
-    byTypeMap.set(entry.typeId, bucket);
-    totalDaysOff += days;
-
     const start = maxISO(entry.start, range.start);
     const end = minISO(entry.end, range.end);
     calendarDaysOff += diffDays(start, end) + 1;
 
+    if (typeById.get(entry.typeId)?.festivalOnly) continue;
     for (const day of eachDay(start, end)) {
       if (!calendar.isWorkingDay(day)) continue;
-      const index = monthStarts.findIndex((m, i) => day >= m && (i === 11 || day < monthStarts[i + 1]));
-      if (index >= 0) monthDays[index] += 1;
       const quarter = quarterOfPlanYear(day, range.start);
       if (quarter >= 1 && quarter <= 4) quarterDays[quarter - 1] += 1;
+    }
+  }
+
+  if (types.some(type => type.festivalOnly)) {
+    for (const day of festivalLeaveDates(calendar, range)) {
+      quarterDays[quarterOfPlanYear(day, range.start) - 1] += 1;
     }
   }
 
@@ -79,13 +93,13 @@ export function computeInsights(input: {
   }
 
   return {
-    totalDaysOff,
+    totalDaysOff: byType.reduce((sum, bucket) => sum + bucket.days, 0),
     calendarDaysOff,
-    byType: [...byTypeMap.entries()].map(([typeId, value]) => ({ typeId, ...value })),
-    byMonth: monthStarts.map((month, index) => ({
+    byType,
+    byMonth: monthStarts.map((month) => ({
       month,
       label: MONTH_LABELS[Number(month.slice(5, 7)) - 1],
-      days: monthDays[index],
+      days: input.deductionsByMonth.get(month.slice(0, 7)) ?? 0,
     })),
     byQuarter: quarterDays.map((days, index) => ({ quarter: index + 1, days })),
     longestBreak: findLongestBreak(range, calendar, awayDates),

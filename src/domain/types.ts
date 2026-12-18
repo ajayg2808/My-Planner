@@ -118,10 +118,16 @@ export interface SharedPlan {
   year: number;
   /** When false the payload only carries availability, never the type or note. */
   detailed: boolean;
+  owner?: string;
+  planYearStartMonth?: number;
+  firstDayOfWeek?: number;
+  theme?: Settings['theme'];
   workingWeek?: number[];
   weekOffRules?: WeekOffRule[];
-  types: Pick<DayType, 'id' | 'name' | 'color'>[];
-  entries: Pick<Entry, 'typeId' | 'start' | 'end' | 'status' | 'note'>[];
+  holidays?: Pick<Holiday, 'date' | 'name' | 'source' | 'optional' | 'selected'>[];
+  bridgeDays?: ISODate[];
+  types: Pick<DayType, 'id' | 'name' | 'color' | 'festivalOnly' | 'leaveLabel' | 'leaveLabelColors'>[];
+  entries: (Pick<Entry, 'typeId' | 'start' | 'end' | 'status' | 'note'> & Partial<Pick<Entry, 'halfDayStart' | 'halfDayEnd' | 'destination'>>)[];
 }
 
 export interface TeamMember {

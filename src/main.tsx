@@ -1,14 +1,10 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App';
+import { CalendarWorkspace } from './components/CalendarWorkspace';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { SharedPlanView } from './components/SharedPlanView';
-import { readShareTokenFromUrl } from './data/share';
-import { PlannerProvider } from './state/PlannerProvider';
 import { ToastProvider } from './state/toast';
 import './styles/app.css';
 
-const sharedPlan = readShareTokenFromUrl();
 const container = document.getElementById('root');
 if (!container) throw new Error('Root container is missing.');
 
@@ -16,13 +12,7 @@ createRoot(container).render(
   <StrictMode>
     <ErrorBoundary>
       <ToastProvider>
-        {sharedPlan ? (
-          <SharedPlanView plan={sharedPlan} />
-        ) : (
-          <PlannerProvider>
-            <App />
-          </PlannerProvider>
-        )}
+        <CalendarWorkspace />
       </ToastProvider>
     </ErrorBoundary>
   </StrictMode>,

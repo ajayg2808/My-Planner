@@ -119,7 +119,7 @@ export function HolidaysDialog({ onClose }: { onClose: () => void }) {
             >
               {editingId ? 'Save changes' : kind === 'festival' ? 'Add festival' : 'Add holiday'}
             </button>
-            {editingId && <button type="button" className="button button--small holiday-form__cancel" disabled={saving} onClick={() => { setEditingId(null); setName(''); }}>Cancel</button>}
+            {editingId && <button type="button" className="button button--small button--danger-outline" disabled={saving} onClick={() => { setEditingId(null); setName(''); }}>Cancel</button>}
           </div>
         </div>
       </div>

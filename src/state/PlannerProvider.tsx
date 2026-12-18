@@ -154,7 +154,7 @@ export function PlannerProvider({ children }: { children: ReactNode }) {
       setOpportunityTypeId,
       quarterSummary: summariseByQuarter(opportunities),
       bridgeDays: bridgeDates(opportunities),
-      insights: computeInsights({ range, entries: safeEntries, types: safeTypes, calendar, today }),
+      insights: computeInsights({ range, entries: safeEntries, types: safeTypes, calendar, today, deductionsByMonth: balances.deductionsByMonth }),
     };
   }, [settings, effectiveSettings, types, entries, holidays, balanceConfigs, team, year, startMonth, today, selectedOpportunityTypeId]);
 

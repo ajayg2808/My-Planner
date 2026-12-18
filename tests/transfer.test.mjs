@@ -62,6 +62,31 @@ test('share links retain the selected working week', () => {
   assert.deepEqual(share.decodeSharedPlan(share.encodeSharedPlan(partial)).weekOffRules, [{ weekday: 6, weeks: [2, 4] }]);
 });
 
+test('detailed links share only this plan year and never serialize balances; availability omits private details', () => {
+  const input = {
+    owner: 'Alex', name: 'Spring plans', year: 2026, planYearStartMonth: 4, theme: 'dark', firstDayOfWeek: 0,
+    entries: [...backup.entries, { ...backup.entries[0], typeId: 'wfa', start: '2027-03-31', end: '2027-04-03', destination: 'Studio' }],
+    types: backup.dayTypes, holidays: [...backup.holidays, { ...backup.holidays[0], date: '2027-04-01' }],
+    balances: [{ remaining: 99 }], workingWeek: [1, 2, 3, 4, 5],
+  };
+  const detailed = share.decodeSharedPlan(share.encodeSharedPlan(share.buildSharedPlan({ ...input, detailed: true })));
+  assert.equal(share.sharedPlanName(detailed), "Alex's Spring plans");
+  assert.equal(detailed.entries.length, 2);
+  assert.equal(detailed.types.length, input.types.length);
+  assert.deepEqual(detailed.entries[0].note, input.entries[0].note);
+  assert.equal(detailed.entries[0].halfDayEnd, true);
+  assert.equal(detailed.entries[1].end, '2027-03-31');
+  assert.equal(detailed.entries[1].halfDayEnd, false);
+  assert.equal(detailed.entries[1].destination, 'Studio');
+  assert.deepEqual(detailed.holidays.map(h => h.date), ['2026-12-25']);
+  assert.equal(detailed.theme, 'dark');
+  assert.doesNotMatch(JSON.stringify(detailed), /remaining|entitlement|carryOver|balances/);
+  const minimal = share.decodeSharedPlan(share.encodeSharedPlan(share.buildSharedPlan({ ...input, detailed: false })));
+  assert.deepEqual(minimal.entries, [{ typeId: 'away', start: '2026-12-01', end: '2026-12-02', status: 'tentative', note: '' }]);
+  assert.equal(minimal.holidays, undefined);
+  assert.doesNotMatch(JSON.stringify(minimal), /General Leave|Studio|Company & family|entitlement/);
+});
+
 test('export filenames include the data type and padded local date for every format', (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date(2026, 0, 2, 0, 5) });
   const formats = {

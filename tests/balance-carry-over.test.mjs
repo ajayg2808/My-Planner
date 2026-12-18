@@ -6,6 +6,8 @@ import { createServer } from 'vite';
 
 let server;
 let computeProjectedBalances;
+let computeInsights;
+let summariseByType;
 let buildCalendar;
 let planYearRange;
 let withRegionHolidayDefaults;
@@ -19,6 +21,7 @@ before(async () => {
     server: { middlewareMode: true, hmr: { server: createHttpServer() }, watch: null },
   });
   ({ computeProjectedBalances } = await server.ssrLoadModule('/src/domain/balance.ts'));
+  ({ computeInsights, summariseByType } = await server.ssrLoadModule('/src/domain/insights.ts'));
   ({ buildCalendar, planYearRange } = await server.ssrLoadModule('/src/domain/calendar.ts'));
   ({ withRegionHolidayDefaults, withRecurringHolidayDefaults } = await server.ssrLoadModule('/src/data/holidayProfiles.ts'));
   repository = await server.ssrLoadModule('/src/data/repository.ts');
@@ -59,6 +62,74 @@ test('uses tentative settings, half days and holidays when computing remaining l
   const holidays = [{ id: 'holiday', date: '2026-12-03', source: 'custom', regionCode: '', hidden: false }];
   assert.equal(project(2027, { entries, holidays }).carryOver, 30.5);
   assert.equal(project(2027, { entries, holidays, settings: { countTentativeAgainstBalance: false } }).carryOver, 31.5);
+});
+
+test('monthly insights distribute allowance deductions across the months of a fiscal year', () => {
+  const range = planYearRange(2026, 4);
+  const entries = [
+    entry('2026-12-30', { end: '2027-01-05', halfDayStart: true, halfDayEnd: true }),
+    entry('2026-12-21', { typeId: 'wfa' }),
+    entry('2027-01-01', { typeId: 'festival' }),
+    entry('2027-01-06', { status: 'tentative' }),
+  ];
+  const calendar = buildCalendar(settings, [
+    { date: '2026-12-31', source: 'custom' },
+    { date: '2027-01-01', source: 'region', optional: true, selected: true },
+  ]);
+  const input = {
+    range, calendar, entries, today: '2027-01-04', startYear: 2026, configs: [config(2026, 20)],
+    types: [...types, { id: 'wfa', countsAgainstBalance: false }, { id: 'festival', festivalOnly: true, countsAgainstBalance: true }],
+  };
+  for (const [countTentativeAgainstBalance, january] of [[false, 2.5], [true, 3.5]]) {
+    const balances = computeProjectedBalances({ ...input, settings: { ...settings, planYearStartMonth: 4, countTentativeAgainstBalance } });
+    const { byMonth } = computeInsights({ ...input, deductionsByMonth: balances.deductionsByMonth });
+    assert.deepEqual(byMonth.filter(({ days }) => days > 0), [
+      { month: '2026-12-01', label: 'Dec', days: 0.5 },
+      { month: '2027-01-01', label: 'Jan', days: january },
+    ]);
+    assert.equal(byMonth.reduce((sum, month) => sum + month.days, 0), balances.totalEntitlement - balances.totalRemaining);
+  }
+});
+
+test('type breakdown clips days to the selected month but counts a spanning entry once per period', () => {
+  const entries = [
+    entry('2026-12-30', { end: '2027-01-05', halfDayStart: true, halfDayEnd: true }),
+    entry('2027-01-06', { typeId: 'wfa' }),
+  ];
+  const calendar = buildCalendar(settings, [{ date: '2027-01-01', source: 'custom' }]);
+  const breakdown = (start, end) => summariseByType(entries, calendar, { start, end }, types);
+  assert.deepEqual(breakdown('2026-12-01', '2026-12-31'), [{ typeId: 'leave', days: 1.5, entries: 1 }]);
+  assert.deepEqual(breakdown('2027-01-01', '2027-01-31'), [
+    { typeId: 'leave', days: 1.5, entries: 1 }, { typeId: 'wfa', days: 1, entries: 1 },
+  ]);
+  assert.deepEqual(breakdown('2026-04-01', '2027-03-31'), [
+    { typeId: 'leave', days: 3, entries: 1 }, { typeId: 'wfa', days: 1, entries: 1 },
+  ]);
+  assert.deepEqual(breakdown('2027-02-01', '2027-02-28'), []);
+});
+
+test('Insights counts selected festival leave once per eligible date in the year, month and quarter', () => {
+  const festival = { id: 'regional-festival', festivalOnly: true, countsAgainstBalance: true };
+  const dayTypes = [...types, festival];
+  const dates = ['2026-03-30', '2026-03-31', '2026-04-01', '2026-04-02', '2026-04-03'];
+  const holidays = dates.map(date => ({ date, optional: true, selected: true }));
+  const calendar = buildCalendar(settings, [...holidays,
+    { date: '2026-04-04', optional: true, selected: true }, // Saturday
+    { date: '2026-04-06', optional: true, selected: false },
+    { date: '2026-04-07', optional: true, selected: true, hidden: true },
+  ]);
+  const entries = dates.map(date => entry(date, { typeId: festival.id }));
+  entries.push(entry(dates[0])); // Ordinary leave on a selected festival still consumes no days.
+  const insights = computeInsights({
+    range: planYearRange(2026, 1), calendar, types: dayTypes, entries, today: dates[0], deductionsByMonth: new Map(),
+  });
+  assert.deepEqual(insights.byType, [
+    { typeId: festival.id, days: 5, entries: 5 }, { typeId: 'leave', days: 0, entries: 1 },
+  ]);
+  assert.equal(insights.totalDaysOff, 5);
+  assert.deepEqual(insights.byQuarter.map(bucket => bucket.days), [2, 3, 0, 0]);
+  assert.deepEqual(summariseByType(entries, calendar, { start: '2026-04-01', end: '2026-04-30' }, dayTypes),
+    [{ typeId: festival.id, days: 3, entries: 3 }]);
 });
 
 test('recalculates old future defaults and propagates explicit future entitlement edits', () => {
